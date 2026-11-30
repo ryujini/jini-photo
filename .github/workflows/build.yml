@@ -63,6 +63,8 @@ jobs:
           echo "SIGNING_KEY_FILE=$FINAL" >> "$GITHUB_ENV"
 
       - name: Unit tests
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build signed release APK
@@ -70,6 +72,7 @@ jobs:
           SIGNING_ALIAS: ${{ secrets.SIGNING_ALIAS }}
           SIGNING_STORE_PASS: ${{ secrets.SIGNING_STORE_PASS }}
           SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Collect APK
