@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/app/build
+/captures
+*.apk
+*.aab
+/.android/
+
+# 도구가 만든 임시 경로
+/?/

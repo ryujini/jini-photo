@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">지니포토</string>
+    <string name="tagline">AI 사진 편집</string>
+
+    <string name="empty_title">사진을 불러와 주세요</string>
+    <string name="empty_sub">갤러리에서 사진을 고르면 바로 편집할 수 있어요</string>
+    <string name="pick_from_gallery">🖼  갤러리에서 선택</string>
+
+    <string name="mode_caricature">캐리커처</string>
+    <string name="mode_retouch">인물 보정</string>
+    <string name="mode_eraser">AI 지우개</string>
+    <string name="mode_ocr">글자 추출</string>
+
+    <string name="undo">↩︎ 되돌리기</string>
+    <string name="compare">👁 원본 비교</string>
+    <string name="save">💾 저장</string>
+    <string name="share">📤 공유</string>
+    <string name="settings">⚙ 설정</string>
+
+    <string name="eraser_hint">지울 부분을 손가락으로 문질러 주세요</string>
+    <string name="eraser_brush">브러시</string>
+    <string name="eraser_clear">전체 지우기</string>
+    <string name="eraser_undo">한 획 취소</string>
+    <string name="eraser_apply">🪄 표시한 부분 지우기</string>
+
+    <string name="ocr_hint">사진 전체를 읽거나, 영역을 끌어 지정해 보세요</string>
+    <string name="ocr_region">영역 지정</string>
+    <string name="ocr_all">전체 인식</string>
+    <string name="ocr_region_apply">📝 지정한 영역 인식</string>
+    <string name="ocr_empty">글자를 찾지 못했어요. 더 밝고 또렷한 사진이나 영역으로 다시 시도해 주세요.</string>
+    <string name="ocr_dialog_title">추출한 글자</string>
+
+    <string name="copy">복사</string>
+    <string name="close">닫기</string>
+    <string name="cancel">취소</string>
+    <string name="copied">글자를 복사했어요</string>
+    <string name="saved">갤러리에 저장했어요</string>
+    <string name="save_failed">저장하지 못했어요: %1$s</string>
+    <string name="shared">공유할 사진을 준비했어요</string>
+
+    <string name="working_caricature">캐리커처를 그리고 있어요…</string>
+    <string name="working_retouch">피부를 다듬고 있어요…</string>
+    <string name="working_eraser">표시한 부분을 지우는 중이에요…</string>
+    <string name="working_ocr">글자를 읽고 있어요…</string>
+
+    <string name="need_photo">먼저 사진을 불러와 주세요</string>
+    <string name="need_key_title">Gemini API 키가 필요해요</string>
+    <string name="need_key_body">캐리커처·인물 보정·AI 지우개는 Google Gemini 이미지 모델을 사용합니다.\n\n1. Google AI Studio(aistudio.google.com)에서 API 키를 발급받으세요.\n2. 아래에 키를 붙여 넣고 저장하면 바로 사용할 수 있어요.\n\n글자 추출(OCR)은 휴대폰 안에서만 동작해 키가 필요 없습니다.</string>
+    <string name="enter_key_now">키 입력하기</string>
+
+    <string name="settings_title">설정</string>
+    <string name="api_key_label">Gemini API 키</string>
+    <string name="api_key_hint">AIza… 로 시작하는 키를 붙여 넣으세요</string>
+    <string name="api_key_current">현재 사용 중: %1$s</string>
+    <string name="api_key_source_saved">앱에 저장된 키</string>
+    <string name="api_key_source_build">빌드 기본 키</string>
+    <string name="api_key_source_none">없음 (AI 기능 사용 불가)</string>
+    <string name="model_label">이미지 모델</string>
+    <string name="model_note">모델을 바꿔도 결과가 나오지 않으면 다른 모델로 자동 재시도합니다.</string>
+    <string name="api_key_cleared">저장된 키를 지웠어요</string>
+    <string name="api_key_blank">키를 입력해 주세요</string>
+    <string name="save_btn">저장</string>
+    <string name="clear_key">키 삭제</string>
+
+    <string name="error_generic">문제가 생겼어요: %1$s</string>
+    <string name="error_no_image_in_response">모델이 사진을 돌려주지 않았어요. 다시 시도해 주세요.</string>
+    <string name="error_invalid_key">API 키가 올바르지 않아요. 설정에서 확인해 주세요.</string>
+    <string name="error_quota">요청 한도(할당량)를 넘었어요. 잠시 뒤에 다시 시도해 주세요.</string>
+    <string name="error_network">인터넷 연결을 확인해 주세요.</string>
+    <string name="error_blocked">이 사진은 안전 정책으로 처리할 수 없어요.</string>
+    <string name="error_no_mask">지울 부분을 먼저 표시해 주세요</string>
+    <string name="error_no_region">영역을 먼저 끌어서 지정해 주세요</string>
+    <string name="msg_with_text">모델 응답: %1$s</string>
+    <string name="notice_mask">✍︎ 지울 곳을 칠한 뒤 ‘표시한 부분 지우기’를 누르세요</string>
+    <string name="notice_region">▭ 지울 영역을 끌어 지정하세요</string>
+    <string name="notice_ocr_region">▭ 글자를 읽을 영역을 끌어 지정하세요</string>
+    <string name="undo_empty">되돌릴 편집이 없어요</string>
+    <string name="compare_hint">누르고 있는 동안 원본이 보여요</string>
+    <string name="loading_photo">사진을 불러오는 중…</string>
+    <string name="done_edit">완료! ‘원본 비교’로 확인하고 저장해 보세요</string>
+    <string name="photo_open_failed">사진을 열지 못했습니다. 다른 사진으로 시도해 주세요.</string>
+    <string name="storage_permission">저장하려면 사진 접근 권한이 필요해요</string>
+    <string name="original_label">원본</string>
+    <string name="key_saved">키를 저장했어요</string>
+</resources>
