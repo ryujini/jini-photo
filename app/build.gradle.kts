@@ -47,7 +47,6 @@ android {
 
     signingConfigs {
         if (hasSigningKey) {
-            require(!signingAlias.isNullOrBlank()) { "SIGNING_ALIAS secret 이 필요합니다" }
             create("release") {
                 storeFile = signingKeyFile
                 storePassword = System.getenv("SIGNING_STORE_PASS")
@@ -112,4 +111,12 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
+}
+
+// CI 는 서명 키스토어 경로(SIGNING_KEY_FILE)를 모든 스텝에 넘기지만 alias·비밀번호는 서명 스텝에만 넘깁니다.
+// 그래서 단위 테스트 스텝에서는 alias 가 비어 있습니다. 릴리스 빌드를 실제로 돌릴 때만 alias 를 요구합니다.
+gradle.taskGraph.whenReady {
+    if (hasSigningKey && signingAlias.isNullOrBlank() && allTasks.any { it.name.contains("Release") }) {
+        throw GradleException("SIGNING_ALIAS secret 이 필요합니다")
+    }
 }
