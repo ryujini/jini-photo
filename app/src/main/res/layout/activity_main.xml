@@ -49,6 +49,16 @@
             android:text="🖼" />
 
         <TextView
+            android:id="@+id/btnShare"
+            style="@style/ChipButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_chip_ghost"
+            android:contentDescription="@string/share"
+            android:text="📤" />
+
+        <TextView
             android:id="@+id/btnSettings"
             style="@style/ChipButton"
             android:layout_width="wrap_content"
@@ -206,13 +216,6 @@
                     android:layout_marginStart="8dp"
                     android:text="@string/compare" />
 
-                <TextView
-                    android:id="@+id/btnShare"
-                    style="@style/ChipButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="@string/share" />
             </LinearLayout>
         </HorizontalScrollView>
 
