@@ -1,15 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">지니포토</string>
-    <string name="tagline">폰 안에서 끝나는 AI 사진 편집</string>
+    <string name="tagline">폰 안에서 끝나는 스튜디오 인물 보정</string>
 
     <string name="empty_title">사진을 불러와 주세요</string>
-    <string name="empty_sub">갤러리에서 사진을 고르면 바로 편집할 수 있어요</string>
+    <string name="empty_sub">갤러리에서 사진을 고르면 바로 보정할 수 있어요</string>
     <string name="pick_from_gallery">🖼  갤러리에서 선택</string>
 
-    <string name="mode_caricature">캐리커처</string>
     <string name="mode_retouch">인물 보정</string>
-    <string name="mode_eraser">AI 지우개</string>
     <string name="mode_ocr">글자 추출</string>
 
     <string name="undo">↩︎ 되돌리기</string>
@@ -21,11 +19,29 @@
     <string name="save_description">지금 사진을 갤러리에 저장</string>
     <string name="save_needed_description">저장하지 않은 편집이 있어요. 눌러서 갤러리에 저장</string>
 
-    <string name="eraser_hint">지울 부분을 손가락으로 문질러 주세요</string>
-    <string name="eraser_brush">브러시</string>
-    <string name="eraser_clear">전체 지우기</string>
-    <string name="eraser_undo">한 획 취소</string>
-    <string name="eraser_apply">🪄 표시한 부분 지우기</string>
+    <!-- 스튜디오 인물 보정 -->
+    <string name="quality_fast">빠른 보정</string>
+    <string name="quality_hq">고퀄리티</string>
+    <string name="retouch_hint_hq">고퀄리티 · 얼굴 468점 메시 + 몸매 슬림까지 (조금 느려요)</string>
+    <string name="retouch_hint_fast">빠른 보정 · 얼굴과 피부만 빠르게 (몸매 슬림은 고퀄리티에서)</string>
+    <string name="retouch_fast_notice">빠른 보정은 몸매 슬림을 빼고 얼굴·피부만 다듬어요</string>
+
+    <string name="preset_id_photo">증명·여권</string>
+    <string name="preset_studio">스튜디오 화보</string>
+    <string name="preset_full_body">전신 스냅</string>
+    <string name="preset_selfie">뷰티 셀카</string>
+    <string name="preset_skin">피부만 깔끔</string>
+    <string name="preset_detail">상세 조절</string>
+
+    <string name="detail_jaw">V라인(턱선)</string>
+    <string name="detail_cheek">광대</string>
+    <string name="detail_chin">턱 길이</string>
+    <string name="detail_body">몸매 슬림</string>
+    <string name="detail_blemish">미세 잡티</string>
+    <string name="detail_tone">피부 톤</string>
+    <string name="detail_texture">피부결</string>
+    <string name="detail_value_percent">%1$.1f%%</string>
+    <string name="apply_detail">이 설정으로 보정하기</string>
 
     <string name="ocr_hint">사진 전체를 읽거나, 영역을 끌어 지정해 보세요</string>
     <string name="ocr_region">영역 지정</string>
@@ -44,48 +60,36 @@
     <string name="save_failed">저장하지 못했어요: %1$s</string>
     <string name="shared">공유할 사진을 준비했어요</string>
 
-    <string name="working_on_device_caricature">폰에서 만화로 그리는 중…</string>
-    <string name="working_on_device_retouch">폰에서 인물을 보정하는 중…</string>
-    <string name="working_on_device_eraser">폰에서 표시한 부분을 메우는 중…</string>
+    <string name="working_studio_retouch">폰에서 스튜디오 보정 중…</string>
     <string name="working_ocr">글자를 읽고 있어요…</string>
+
+    <string name="studio_no_face">얼굴을 찾지 못했어요. 얼굴이 크게 나온 사진으로 다시 시도해 주세요.</string>
+    <string name="done_studio_face">보정 완료 · 얼굴 %1$d곳을 다듬었어요</string>
+    <string name="done_studio_face_body">보정 완료 · 얼굴 %1$d곳과 몸매를 다듬었어요</string>
 
     <string name="need_photo">먼저 사진을 불러와 주세요</string>
 
     <string name="settings_title">설정</string>
-    <string name="engine_info">모든 처리는 폰 안에서 도는 모델로 합니다.\n인터넷도, API 키도, 요금도 필요 없어요.</string>
+    <string name="engine_info">모든 처리는 폰 안에서 도는 모델로 합니다.\n인터넷도, API 키도, 요금도 필요 없어요.\n\n인물 보정은 MediaPipe Face Landmarker(468점)와 Pose Landmarker Heavy 로\n얼굴 윤곽을 5차 스무스스텝 메시로 휘고, 2단 주파수 분리로 피부를 정리합니다.</string>
 
     <string name="error_generic">문제가 생겼어요: %1$s</string>
     <string name="error_on_device">폰 안에서 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.</string>
-    <string name="error_no_mask">지울 부분을 먼저 표시해 주세요</string>
     <string name="error_no_region">영역을 먼저 끌어서 지정해 주세요</string>
-    <string name="notice_mask">✍︎ 지울 곳을 칠한 뒤 ‘표시한 부분 지우기’를 누르세요</string>
+    <string name="notice_retouch">✨ 프리셋을 고르거나 ‘상세 조절’로 직접 맞춰 보세요</string>
+    <string name="notice_detail">🎚 슬라이더를 맞춘 뒤 ‘이 설정으로 보정하기’를 누르세요</string>
     <string name="notice_ocr_region">▭ 글자를 읽을 영역을 끌어 지정하세요</string>
     <string name="notice_unsaved">💾 저장하지 않은 편집이 있어요 · 저장 버튼을 눌러 주세요</string>
     <string name="undo_empty">되돌릴 편집이 없어요</string>
     <string name="compare_hint">누르고 있는 동안 원본이 보여요</string>
     <string name="loading_photo">사진을 불러오는 중…</string>
     <string name="done_edit">완료! ‘원본 비교’로 확인하고 저장해 보세요</string>
-    <string name="done_eraser">%1$s로 지웠어요 · 저장을 눌러 갤러리에 남겨 주세요</string>
     <string name="photo_open_failed">사진을 열지 못했습니다. 다른 사진으로 시도해 주세요.</string>
     <string name="storage_permission">저장하려면 사진 접근 권한이 필요해요</string>
     <string name="original_label">원본</string>
     <string name="restored_original">저장하지 않은 편집을 버리고 원본으로 되돌렸어요</string>
 
-    <!-- 고화질 지우개 모델 (LaMa) -->
-    <string name="lama_label">고화질 지우개 (LaMa)</string>
-    <string name="lama_none">아직 없음 · 지금은 APK에 들어 있는 내장 MI-GAN으로 지웁니다</string>
-    <string name="lama_downloading">내려받는 중… %1$d%%</string>
-    <string name="lama_downloading_unknown">내려받는 중…</string>
-    <string name="lama_ready_status">준비됨 · %1$s · 큰 사물을 지울 때 더 자연스럽습니다</string>
-    <string name="lama_ready">고화질 지우개(LaMa)를 받았어요 · 이제 지우개가 LaMa로 동작합니다</string>
-    <string name="lama_failed">고화질 모델을 받지 못했어요: %1$s</string>
-    <string name="lama_download">지금 내려받기</string>
-    <string name="lama_delete">모델 삭제</string>
-    <string name="lama_delete_confirm">내려받은 고화질 모델(약 104MB)을 지울까요? 지우개는 내장 MI-GAN으로 다시 동작합니다.</string>
-    <string name="lama_hint">와이파이에 연결되어 있으면 사용자가 신경 쓰지 않아도 조용히 받아 둡니다. 모바일 데이터로는 받지 않습니다.</string>
-
     <string name="models_label">폰 안의 AI 모델</string>
-    <string name="models_body">· 캐리커처 — AnimeGANv2 Hayao 256 (4.2MB, APK 내장)\n· 지우개 — MI-GAN 512 (15.6MB, APK 내장)\n· 인물 보정 — ML Kit 인물 분리 · 얼굴 · 포즈\n· 글자 추출 — ML Kit 한국어/라틴 문자 인식</string>
+    <string name="models_body">· 얼굴 메시 — MediaPipe Face Landmarker 468점 (3.7MB, APK 내장)\n· 몸매 — MediaPipe Pose Landmarker Heavy + 인물 분할 (30.6MB, APK 내장)\n· 글자 추출 — ML Kit 한국어/라틴 문자 인식</string>
 
     <!-- 인앱 업데이트 -->
     <string name="update_label">앱 업데이트</string>

@@ -53,7 +53,7 @@ class MainActivityModeSwitchTest {
         assertSame("편집 결과가 화면에 있어야 합니다", edited, screenBitmap(activity))
         assertTrue(activity.session.dirty)
 
-        tap(activity, R.id.modeCardEraser)
+        tap(activity, R.id.modeCardOcr)
 
         assertSame("탭을 옮기면 원본으로 복원", original, screenBitmap(activity))
         assertSame(original, activity.session.current)
@@ -85,10 +85,10 @@ class MainActivityModeSwitchTest {
         val edited = bitmap(0xFF202020.toInt())
         activity.applyEditedImage(edited)
 
-        tap(activity, R.id.modeCardEraser)
-        // 이미 ERASER 탭이므로, 같은 탭을 다시 눌러도 버리지 않습니다.
+        tap(activity, R.id.modeCardOcr)
+        // 이미 OCR 탭이므로, 같은 탭을 다시 눌러도 버리지 않습니다.
         val before = activity.session.current
-        tap(activity, R.id.modeCardEraser)
+        tap(activity, R.id.modeCardOcr)
         assertSame(before, activity.session.current)
     }
 

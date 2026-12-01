@@ -1,6 +1,6 @@
 package com.ryujini.jiniphoto
 
-import com.ryujini.jiniphoto.engine.inpaint.HttpFetcher
+import com.ryujini.jiniphoto.engine.net.HttpFetcher
 import com.ryujini.jiniphoto.update.UpdateApkDownloader
 import com.ryujini.jiniphoto.update.UpdateApkFiles
 import org.junit.Assert.assertEquals

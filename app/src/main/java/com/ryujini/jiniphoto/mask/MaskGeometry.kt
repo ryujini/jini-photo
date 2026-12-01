@@ -60,57 +60,6 @@ object MaskGeometry {
         return FitCenter(viewWidth, viewHeight, imageWidth, imageHeight, scale, dx, dy)
     }
 
-    /** 화면에서의 브러시 반지름을 사진 픽셀 반지름으로 바꿉니다. */
-    fun brushRadiusInImage(viewRadius: Float, fit: FitCenter): Float = viewRadius / fit.scale
-
-    /** 0~1 비율로 나타낸 사각형. */
-    data class Rect01(val left: Float, val top: Float, val right: Float, val bottom: Float)
-
-    /** 사진 좌표 사각형을 0~1 정규화 좌표로 바꿉니다. */
-    fun normalize(
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-        imageWidth: Int,
-        imageHeight: Int
-    ): Rect01 {
-        val l = min(left, right).coerceIn(0f, imageWidth.toFloat()) / imageWidth
-        val r = max(left, right).coerceIn(0f, imageWidth.toFloat()) / imageWidth
-        val t = min(top, bottom).coerceIn(0f, imageHeight.toFloat()) / imageHeight
-        val b = max(top, bottom).coerceIn(0f, imageHeight.toFloat()) / imageHeight
-        return Rect01(l, t, r, b)
-    }
-
-    /**
-     * 획 목록이 덮는 영역의 정규화 사각형. 획이 없으면 null.
-     * 브러시 두께까지 포함해서 계산합니다.
-     */
-    fun strokesBounds(
-        strokes: List<MaskStroke>,
-        fit: FitCenter
-    ): Rect01? {
-        var minX = Float.MAX_VALUE
-        var minY = Float.MAX_VALUE
-        var maxX = -Float.MAX_VALUE
-        var maxY = -Float.MAX_VALUE
-        var touched = false
-        strokes.forEach { stroke ->
-            if (stroke.points.isEmpty()) return@forEach
-            touched = true
-            val radius = brushRadiusInImage(stroke.radius, fit)
-            stroke.points.forEach { p ->
-                val ip = fit.viewToImage(p)
-                if (ip.x - radius < minX) minX = ip.x - radius
-                if (ip.y - radius < minY) minY = ip.y - radius
-                if (ip.x + radius > maxX) maxX = ip.x + radius
-                if (ip.y + radius > maxY) maxY = ip.y + radius
-            }
-        }
-        if (!touched) return null
-        return normalize(minX, minY, maxX, maxY, fit.imageWidth, fit.imageHeight)
-    }
-
     /** 영역 선택이 너무 작으면(손가락 떨림) 무시합니다. */
     fun isMeaningfulRegion(rect: FloatArray?, minSidePx: Float = 24f): Boolean {
         if (rect == null || rect.size < 4) return false

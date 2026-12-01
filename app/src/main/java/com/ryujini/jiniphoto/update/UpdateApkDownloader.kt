@@ -1,7 +1,7 @@
 package com.ryujini.jiniphoto.update
 
-import com.ryujini.jiniphoto.engine.inpaint.HttpFetcher
-import com.ryujini.jiniphoto.engine.inpaint.UrlConnectionFetcher
+import com.ryujini.jiniphoto.engine.net.HttpFetcher
+import com.ryujini.jiniphoto.engine.net.UrlConnectionFetcher
 import java.io.File
 
 /**

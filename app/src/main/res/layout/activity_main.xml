@@ -172,9 +172,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
+                android:gravity="center"
                 android:paddingStart="24dp"
                 android:paddingEnd="24dp"
-                android:gravity="center"
                 android:textColor="@color/text"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -187,7 +187,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="12dp"
-        android:paddingTop="10dp"
+        android:paddingTop="8dp"
         android:paddingEnd="12dp">
 
         <HorizontalScrollView
@@ -229,74 +229,361 @@
             android:text="@string/save_now" />
     </LinearLayout>
 
-    <!-- 지우개 도구 -->
+    <!-- 스튜디오 인물 보정 도구 -->
     <LinearLayout
-        android:id="@+id/eraserPanel"
+        android:id="@+id/retouchPanel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:layout_marginEnd="12dp"
         android:background="@drawable/bg_panel"
         android:orientation="vertical"
-        android:padding="12dp"
+        android:padding="10dp"
         android:visibility="gone">
 
+        <!-- 품질 모드 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/eraser_brush"
-                android:textColor="@color/text_dim"
-                android:textSize="12sp" />
-
-            <SeekBar
-                android:id="@+id/brushSeek"
+                android:id="@+id/btnQualityFast"
+                style="@style/ChipButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:max="100"
-                android:progress="30" />
+                android:background="@drawable/bg_chip"
+                android:gravity="center"
+                android:text="@string/quality_fast" />
 
             <TextView
-                android:id="@+id/btnMaskUndo"
+                android:id="@+id/btnQualityHq"
                 style="@style/ChipButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="10dp"
-                android:paddingTop="6dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="6dp"
-                android:text="↶"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/btnMaskClear"
-                style="@style/ChipButton"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:paddingStart="10dp"
-                android:paddingTop="6dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="6dp"
-                android:text="@string/eraser_clear"
-                android:textSize="11sp" />
+                android:layout_weight="1"
+                android:background="@drawable/bg_mode_selected"
+                android:gravity="center"
+                android:text="@string/quality_hq" />
         </LinearLayout>
 
         <TextView
-            android:id="@+id/btnApplyMask"
-            style="@style/PrimaryButton"
+            android:id="@+id/retouchHint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="@string/eraser_apply" />
+            android:layout_marginTop="6dp"
+            android:text="@string/retouch_hint_hq"
+            android:textColor="@color/text_dim"
+            android:textSize="10sp" />
+
+        <!-- 프리셋 1줄 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnPresetIdPhoto"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip"
+                android:gravity="center"
+                android:text="@string/preset_id_photo"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnPresetStudio"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_mode_selected"
+                android:gravity="center"
+                android:text="@string/preset_studio"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnPresetFullBody"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip"
+                android:gravity="center"
+                android:text="@string/preset_full_body"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- 프리셋 2줄 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnPresetSelfie"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip"
+                android:gravity="center"
+                android:text="@string/preset_selfie"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnPresetSkin"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip"
+                android:gravity="center"
+                android:text="@string/preset_skin"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnPresetDetail"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip"
+                android:gravity="center"
+                android:text="@string/preset_detail"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- 상세 조절 슬라이더 -->
+        <ScrollView
+            android:id="@+id/detailScroll"
+            android:layout_width="match_parent"
+            android:layout_height="196dp"
+            android:layout_marginTop="8dp"
+            android:scrollbars="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="76dp"
+                        android:layout_height="wrap_content"
+                        android:text="@string/detail_jaw"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <SeekBar
+                        android:id="@+id/seekJaw"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/valueJaw"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:textColor="@color/text"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="76dp"
+                        android:layout_height="wrap_content"
+                        android:text="@string/detail_cheek"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <SeekBar
+                        android:id="@+id/seekCheek"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/valueCheek"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:textColor="@color/text"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="76dp"
+                        android:layout_height="wrap_content"
+                        android:text="@string/detail_chin"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <SeekBar
+                        android:id="@+id/seekChin"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/valueChin"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:textColor="@color/text"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="76dp"
+                        android:layout_height="wrap_content"
+                        android:text="@string/detail_body"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <SeekBar
+                        android:id="@+id/seekBody"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/valueBody"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:textColor="@color/text"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="76dp"
+                        android:layout_height="wrap_content"
+                        android:text="@string/detail_blemish"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <SeekBar
+                        android:id="@+id/seekBlemish"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/valueBlemish"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:textColor="@color/text"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="76dp"
+                        android:layout_height="wrap_content"
+                        android:text="@string/detail_tone"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <SeekBar
+                        android:id="@+id/seekTone"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/valueTone"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:textColor="@color/text"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="76dp"
+                        android:layout_height="wrap_content"
+                        android:text="@string/detail_texture"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <SeekBar
+                        android:id="@+id/seekTexture"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/valueTexture"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:textColor="@color/text"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnApplyDetail"
+                    style="@style/PrimaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/apply_detail" />
+            </LinearLayout>
+        </ScrollView>
     </LinearLayout>
 
     <!-- OCR 도구 -->
@@ -305,7 +592,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:layout_marginEnd="12dp"
         android:background="@drawable/bg_panel"
         android:orientation="vertical"
@@ -361,43 +648,14 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:paddingStart="10dp"
-        android:paddingTop="10dp"
+        android:paddingTop="8dp"
         android:paddingEnd="10dp"
-        android:paddingBottom="12dp">
-
-        <LinearLayout
-            android:id="@+id/modeCardCaricature"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/bg_mode"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🎨"
-                android:textSize="21sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/mode_caricature"
-                android:textColor="@color/text"
-                android:textSize="11sp" />
-        </LinearLayout>
+        android:paddingBottom="10dp">
 
         <LinearLayout
             android:id="@+id/modeCardRetouch"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="7dp"
             android:layout_weight="1"
             android:background="@drawable/bg_mode"
             android:clickable="true"
@@ -418,35 +676,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="@string/mode_retouch"
-                android:textColor="@color/text"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/modeCardEraser"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="7dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_mode"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🪄"
-                android:textSize="21sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/mode_eraser"
                 android:textColor="@color/text"
                 android:textSize="11sp" />
         </LinearLayout>

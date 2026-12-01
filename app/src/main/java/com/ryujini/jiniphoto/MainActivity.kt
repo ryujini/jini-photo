@@ -25,21 +25,18 @@ import com.ryujini.jiniphoto.databinding.ActivityMainBinding
 import com.ryujini.jiniphoto.databinding.DialogOcrBinding
 import com.ryujini.jiniphoto.databinding.DialogSettingsBinding
 import com.ryujini.jiniphoto.engine.EditSession
-import com.ryujini.jiniphoto.engine.OnDeviceEditor
-import com.ryujini.jiniphoto.engine.caricature.AnimeGanStylizer
-import com.ryujini.jiniphoto.engine.inpaint.AutoDownloadPolicy
-import com.ryujini.jiniphoto.engine.inpaint.InpaintingFacade
-import com.ryujini.jiniphoto.engine.inpaint.LamaModelStore
-import com.ryujini.jiniphoto.engine.inpaint.ModelInstaller
 import com.ryujini.jiniphoto.engine.net.AndroidNetworkGate
 import com.ryujini.jiniphoto.engine.net.NetworkGate
 import com.ryujini.jiniphoto.image.BitmapLoader
 import com.ryujini.jiniphoto.image.ImageSaver
-import com.ryujini.jiniphoto.mask.MaskBitmap
 import com.ryujini.jiniphoto.mask.MaskGeometry
 import com.ryujini.jiniphoto.mask.MaskOverlayView
 import com.ryujini.jiniphoto.ocr.TextOcr
-import com.ryujini.jiniphoto.retouch.MlKitPortraitEnhancer
+import com.ryujini.jiniphoto.retouch.DetailSlider
+import com.ryujini.jiniphoto.retouch.RetouchPreset
+import com.ryujini.jiniphoto.retouch.RetouchQuality
+import com.ryujini.jiniphoto.retouch.RetouchSettings
+import com.ryujini.jiniphoto.retouch.StudioPortraitEnhancer
 import com.ryujini.jiniphoto.update.Releases
 import com.ryujini.jiniphoto.update.UpdateApkFiles
 import com.ryujini.jiniphoto.update.UpdateClient
@@ -50,15 +47,14 @@ import com.ryujini.jiniphoto.update.UpdatePrefs
 import java.io.File
 import java.util.concurrent.Executors
 
-/** 앱의 네 가지 기능. */
-enum class EditMode { NONE, CARICATURE, RETOUCH, ERASER, OCR }
+/** 앱의 두 가지 기능. */
+enum class EditMode { NONE, RETOUCH, OCR }
 
 class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var updateClient: UpdateClient
     private lateinit var networkGate: NetworkGate
-    private lateinit var lamaStore: LamaModelStore
 
     /** 편집 중인 사진의 상태(원본 · 저장본 · 지금 화면 · 저장 여부). */
     internal val session = EditSession<Bitmap>()
@@ -93,15 +89,37 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     private var busy = false
     private var ocrEngine: TextOcr? = null
 
-    private var stylizer: AnimeGanStylizer? = null
-
     // 무거운 모델은 처음 쓸 때만 엽니다(앱을 닫을 때 괜히 새로 열지 않도록 null 로 둡니다).
-    private var inpainter: InpaintingFacade? = null
-    private var portraitEnhancer: MlKitPortraitEnhancer? = null
+    private var studioEnhancer: StudioPortraitEnhancer? = null
 
-    private var downloadingLama = false
-    private var lamaPercent = -1
-    private var lamaError: String? = null
+    /** 스튜디오 보정 품질(빠른 보정 / 고퀄리티). */
+    internal var retouchQuality: RetouchQuality = RetouchQuality.HQ
+        private set
+
+    /** 지금 적용할 보정 수치. */
+    internal var retouchSettings: RetouchSettings = RetouchPreset.STUDIO_PORTRAIT.settings
+        private set
+
+    /** 지금 눌려 있는 프리셋. '상세 조절'은 null. */
+    internal var selectedPreset: RetouchPreset? = RetouchPreset.STUDIO_PORTRAIT
+        private set
+
+    /** 상세 조절 슬라이더가 펼쳐져 있는지. */
+    internal var detailOpen: Boolean = false
+        private set
+
+    /** 슬라이더를 프로그램으로 채우는 중인지(그때는 값을 되돌려 쓰지 않음). */
+    private var fillingDetail = false
+
+    private val presetButtons: List<Pair<Int, RetouchPreset>> by lazy {
+        listOf(
+            R.id.btnPresetIdPhoto to RetouchPreset.ID_PHOTO,
+            R.id.btnPresetStudio to RetouchPreset.STUDIO_PORTRAIT,
+            R.id.btnPresetFullBody to RetouchPreset.FULL_BODY,
+            R.id.btnPresetSelfie to RetouchPreset.BEAUTY_SELFIE,
+            R.id.btnPresetSkin to RetouchPreset.SKIN_ONLY
+        )
+    }
 
     private val pickPhoto =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -124,13 +142,11 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
         updateClient = UpdateClient(this)
         networkGate = AndroidNetworkGate(this)
-        lamaStore = LamaModelStore(File(filesDir, "models"))
         binding.maskView.listener = this
 
         setupClicks()
-        setupBrush()
+        setupDetailSliders()
         updateUiForMode()
-        startLamaAutoDownload()
 
         UpdateNotifications.ensureChannels(this)
         startAutoUpdateCheck()
@@ -155,9 +171,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         binding.btnPickEmpty.setOnClickListener { pickPhoto.launch("image/*") }
         binding.btnSettings.setOnClickListener { showSettingsDialog() }
 
-        binding.modeCardCaricature.setOnClickListener { selectMode(EditMode.CARICATURE) }
         binding.modeCardRetouch.setOnClickListener { selectMode(EditMode.RETOUCH) }
-        binding.modeCardEraser.setOnClickListener { selectMode(EditMode.ERASER) }
         binding.modeCardOcr.setOnClickListener { selectMode(EditMode.OCR) }
 
         binding.btnUndo.setOnClickListener { undoEdit() }
@@ -165,44 +179,42 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         binding.btnSave.setOnClickListener { requestSave() }
         binding.btnShare.setOnClickListener { shareImage() }
 
-        binding.btnMaskUndo.setOnClickListener {
-            binding.maskView.undoStroke()
-            refreshMaskTools()
+        binding.btnQualityFast.setOnClickListener { selectQuality(RetouchQuality.FAST) }
+        binding.btnQualityHq.setOnClickListener { selectQuality(RetouchQuality.HQ) }
+        presetButtons.forEach { (id, preset) ->
+            binding.root.findViewById<View>(id).setOnClickListener { selectPreset(preset) }
         }
-        binding.btnMaskClear.setOnClickListener {
-            binding.maskView.clearMask()
-            refreshMaskTools()
-        }
-        binding.btnApplyMask.setOnClickListener { runEdit(EditMode.ERASER) }
+        binding.btnPresetDetail.setOnClickListener { openDetail() }
+        binding.btnApplyDetail.setOnClickListener { runRetouch() }
 
         binding.btnOcrAll.setOnClickListener { runOcrAll() }
         binding.btnOcrRegion.setOnClickListener { toggleRegionSelection() }
         binding.btnOcrRegionApply.setOnClickListener { runOcrRegion() }
     }
 
-    private fun setupBrush() {
-        binding.brushSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val density = resources.displayMetrics.density
-                binding.maskView.brushRadiusPx = (8f + progress / 100f * 30f) * density
-            }
+    /** 상세 조절 슬라이더 7개. 손가락이 움직이는 동안 바로 수치가 바뀝니다. */
+    private fun setupDetailSliders() {
+        val sliders = listOf(
+            binding.seekJaw, binding.seekCheek, binding.seekChin, binding.seekBody,
+            binding.seekBlemish, binding.seekTone, binding.seekTexture
+        )
+        for (slider in sliders) {
+            slider.max = DetailSlider.MAX
+            slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    // 슬라이더를 채워 넣는 중에는 값을 되돌려 쓰지 않습니다.
+                    if (!fillingDetail && detailOpen) applyDetailSliders()
+                }
 
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-        val density = resources.displayMetrics.density
-        binding.maskView.brushRadiusPx = (8f + binding.brushSeek.progress / 100f * 30f) * density
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
     }
 
     private fun updateModeCards() {
-        binding.modeCardCaricature.setBackgroundResource(
-            if (mode == EditMode.CARICATURE) R.drawable.bg_mode_selected else R.drawable.bg_mode
-        )
         binding.modeCardRetouch.setBackgroundResource(
             if (mode == EditMode.RETOUCH) R.drawable.bg_mode_selected else R.drawable.bg_mode
-        )
-        binding.modeCardEraser.setBackgroundResource(
-            if (mode == EditMode.ERASER) R.drawable.bg_mode_selected else R.drawable.bg_mode
         )
         binding.modeCardOcr.setBackgroundResource(
             if (mode == EditMode.OCR) R.drawable.bg_mode_selected else R.drawable.bg_mode
@@ -215,28 +227,127 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         binding.emptyState.visibility = if (hasPhoto) View.GONE else View.VISIBLE
         binding.photoView.visibility = if (hasPhoto) View.VISIBLE else View.INVISIBLE
 
-        binding.eraserPanel.visibility =
-            if (hasPhoto && mode == EditMode.ERASER) View.VISIBLE else View.GONE
+        binding.retouchPanel.visibility =
+            if (hasPhoto && mode == EditMode.RETOUCH) View.VISIBLE else View.GONE
         binding.ocrPanel.visibility =
             if (hasPhoto && mode == EditMode.OCR) View.VISIBLE else View.GONE
 
-        val overlayNeeded = hasPhoto && (mode == EditMode.ERASER || regionSelecting)
+        val overlayNeeded = hasPhoto && regionSelecting
         binding.maskView.visibility = if (overlayNeeded) View.VISIBLE else View.GONE
-        binding.maskView.mode = when {
-            mode == EditMode.ERASER -> MaskOverlayView.Mode.BRUSH
-            regionSelecting -> MaskOverlayView.Mode.REGION
-            else -> MaskOverlayView.Mode.NONE
-        }
+        binding.maskView.mode =
+            if (regionSelecting) MaskOverlayView.Mode.REGION else MaskOverlayView.Mode.NONE
 
-        refreshMaskTools()
         updateModeCards()
+        updateRetouchPanel()
         updateSaveUi()
 
         when {
-            mode == EditMode.ERASER -> setStatus(getString(R.string.notice_mask))
+            mode == EditMode.RETOUCH -> setStatus(getString(R.string.notice_retouch))
             regionSelecting -> setStatus(getString(R.string.notice_ocr_region))
             else -> setStatus(if (session.dirty) getString(R.string.notice_unsaved) else null)
         }
+    }
+
+    /** 보정 패널: 품질 토글 · 프리셋 5종 + 상세 조절 · (상세일 때) 슬라이더. */
+    private fun updateRetouchPanel() {
+        binding.btnQualityFast.setBackgroundResource(
+            if (retouchQuality == RetouchQuality.FAST) R.drawable.bg_mode_selected else R.drawable.bg_chip
+        )
+        binding.btnQualityHq.setBackgroundResource(
+            if (retouchQuality == RetouchQuality.HQ) R.drawable.bg_mode_selected else R.drawable.bg_chip
+        )
+        binding.retouchHint.text = if (retouchQuality == RetouchQuality.HQ) {
+            getString(R.string.retouch_hint_hq)
+        } else {
+            getString(R.string.retouch_hint_fast)
+        }
+
+        presetButtons.forEach { (id, preset) ->
+            val view = binding.root.findViewById<View>(id)
+            view.setBackgroundResource(
+                if (!detailOpen && selectedPreset == preset) R.drawable.bg_mode_selected else R.drawable.bg_chip
+            )
+        }
+        binding.btnPresetDetail.setBackgroundResource(
+            if (detailOpen) R.drawable.bg_mode_selected else R.drawable.bg_chip
+        )
+        binding.detailScroll.visibility = if (detailOpen) View.VISIBLE else View.GONE
+    }
+
+    private fun selectQuality(quality: RetouchQuality) {
+        retouchQuality = quality
+        updateRetouchPanel()
+        if (retouchQuality == RetouchQuality.FAST) {
+            toast(getString(R.string.retouch_fast_notice))
+        }
+    }
+
+    /** 프리셋을 고르면 그 수치로 바로 보정합니다. (테스트에서도 부릅니다) */
+    internal fun selectPreset(preset: RetouchPreset) {
+        if (busy) return
+        if (session.current == null) {
+            toast(getString(R.string.need_photo))
+            return
+        }
+        retouchSettings = preset.settings
+        selectedPreset = preset
+        detailOpen = false
+        updateRetouchPanel()
+        runRetouch()
+    }
+
+    /** '상세 조절' — 지금 수치에서 시작하는 슬라이더를 펼칩니다. */
+    internal fun openDetail() {
+        if (session.current == null) {
+            toast(getString(R.string.need_photo))
+            return
+        }
+        selectedPreset = null
+        detailOpen = true
+        fillDetailSliders(retouchSettings)
+        updateRetouchPanel()
+        setStatus(getString(R.string.notice_detail))
+    }
+
+    private fun fillDetailSliders(settings: RetouchSettings) {
+        val blemish = DetailSlider.blemish(settings.fineMix, settings.broadMix)
+        fillingDetail = true
+        binding.seekJaw.progress = DetailSlider.jawProgress(settings.jawSlimStrength)
+        binding.seekCheek.progress = DetailSlider.cheekProgress(settings.cheekSlimStrength)
+        binding.seekChin.progress = DetailSlider.chinProgress(settings.chinLengthOffset)
+        binding.seekBody.progress = DetailSlider.bodyProgress(settings.bodySlimStrength)
+        binding.seekBlemish.progress = DetailSlider.blemishProgress(blemish)
+        binding.seekTone.progress = DetailSlider.toneProgress(settings.skinTone)
+        binding.seekTexture.progress = DetailSlider.textureProgress(settings.highFreqTextureGain)
+        fillingDetail = false
+        updateDetailValues()
+    }
+
+    private fun applyDetailSliders() {
+        retouchSettings = DetailSlider.apply(
+            base = retouchSettings,
+            jawProgress = binding.seekJaw.progress,
+            cheekProgress = binding.seekCheek.progress,
+            chinProgress = binding.seekChin.progress,
+            bodyProgress = binding.seekBody.progress,
+            blemishProgress = binding.seekBlemish.progress,
+            toneProgress = binding.seekTone.progress,
+            textureProgress = binding.seekTexture.progress
+        )
+        updateDetailValues()
+    }
+
+    private fun updateDetailValues() {
+        binding.valueJaw.text = getString(R.string.detail_value_percent, retouchSettings.jawSlimStrength * 100f)
+        binding.valueCheek.text = getString(R.string.detail_value_percent, retouchSettings.cheekSlimStrength * 100f)
+        binding.valueChin.text = getString(R.string.detail_value_percent, retouchSettings.chinLengthOffset * 100f)
+        binding.valueBody.text = getString(R.string.detail_value_percent, retouchSettings.bodySlimStrength * 100f)
+        binding.valueBlemish.text = getString(
+            R.string.detail_value_percent,
+            DetailSlider.blemish(retouchSettings.fineMix, retouchSettings.broadMix) * 100f
+        )
+        binding.valueTone.text = getString(R.string.detail_value_percent, retouchSettings.skinTone * 100f)
+        binding.valueTexture.text = getString(R.string.detail_value_percent, retouchSettings.highFreqTextureGain * 100f)
     }
 
     /** 저장 버튼을 한눈에 보이게: 저장할 것이 있으면 색을 채우고 글자도 바꿉니다. */
@@ -251,12 +362,6 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         binding.btnSave.contentDescription = getString(
             if (dirty) R.string.save_needed_description else R.string.save_description
         )
-    }
-
-    private fun refreshMaskTools() {
-        binding.btnApplyMask.alpha = if (binding.maskView.hasMask()) 1f else 0.45f
-        binding.btnOcrRegionApply.visibility =
-            if (binding.maskView.hasRegion()) View.VISIBLE else View.GONE
     }
 
     private fun setStatus(text: String?) {
@@ -342,45 +447,27 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         regionSelecting = false
         binding.maskView.reset()
         updateUiForMode()
-
-        when (selected) {
-            EditMode.CARICATURE, EditMode.RETOUCH -> runEdit(selected)
-            EditMode.ERASER, EditMode.OCR, EditMode.NONE -> Unit
-        }
     }
 
-    private fun runEdit(target: EditMode) {
+    // ---------------------------------------------------------------- 스튜디오 인물 보정
+
+    /** 지금 수치·품질로 보정하고 결과를 화면에 올립니다. */
+    internal fun runRetouch() {
         val source = session.current ?: return
         if (busy) return
+        // Robolectric 단위 테스트에서는 MediaPipe 네이티브 모델을 열지 않습니다.
+        if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
 
-        val workingText = when (target) {
-            EditMode.CARICATURE -> getString(R.string.working_on_device_caricature)
-            EditMode.RETOUCH -> getString(R.string.working_on_device_retouch)
-            EditMode.ERASER -> getString(R.string.working_on_device_eraser)
-            else -> return
-        }
-
-        var mask: BooleanArray? = null
-        if (target == EditMode.ERASER) {
-            mask = currentEraseMask(source) ?: return
-        }
-
+        val settings = retouchSettings
+        val quality = retouchQuality
         busy = true
-        showProgress(workingText)
-        val eraseMask = mask
+        showProgress(getString(R.string.working_studio_retouch))
         executor.execute {
             val result = try {
-                when (target) {
-                    EditMode.CARICATURE -> caricature(source)
-                    EditMode.RETOUCH -> portrait().enhance(source) { message ->
-                        mainHandler.post { if (busy) binding.progressText.text = message }
-                    }
-                    EditMode.ERASER -> eraseMask?.let { inpaint(source, it) }
-                    else -> null
+                studio().enhance(source, settings, quality) { message ->
+                    mainHandler.post { if (busy) binding.progressText.text = message }
                 }
-            } catch (e: OutOfMemoryError) {
-                null
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
                 null
             }
             mainHandler.post {
@@ -388,88 +475,36 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
                 hideProgress()
                 if (result == null) {
                     showAlert(getString(R.string.error_generic, getString(R.string.error_on_device)))
-                } else {
-                    applyEditedImage(result)
+                    return@post
                 }
+                if (result.faceCount == 0) {
+                    val message = getString(R.string.studio_no_face)
+                    setStatus(message)
+                    toast(message)
+                    return@post
+                }
+                val done = if (result.bodyAdjusted) {
+                    getString(R.string.done_studio_face_body, result.faceCount)
+                } else {
+                    getString(R.string.done_studio_face, result.faceCount)
+                }
+                applyEditedImage(result.bitmap, done)
             }
         }
     }
 
-    private fun caricature(source: Bitmap): Bitmap {
-        val engine = stylizer ?: AnimeGanStylizer.open(this).also { stylizer = it }
-        return engine.stylize(source)
-    }
-
-    private fun inpaint(source: Bitmap, mask: BooleanArray): Bitmap {
-        val work = OnDeviceEditor.workCopy(source)
-        val workMask = if (work.width == source.width && work.height == source.height) {
-            mask
-        } else {
-            com.ryujini.jiniphoto.engine.PixelOps.resampleMask(
-                mask,
-                source.width,
-                source.height,
-                work.width,
-                work.height
-            )
-        }
-        val outcome = inpaintFacade().inpaint(work, workMask)
-        lastInpaintLabel = outcome.engineLabel
-        return outcome.bitmap
-    }
-
-    private fun inpaintFacade(): InpaintingFacade =
-        inpainter ?: InpaintingFacade(this, lamaStore).also { inpainter = it }
-
-    private fun portrait(): MlKitPortraitEnhancer =
-        portraitEnhancer ?: MlKitPortraitEnhancer().also { portraitEnhancer = it }
-
-    /** 지금 화면의 지우개 표시를 사진 좌표 마스크로. 비어 있으면 안내하고 null. */
-    private fun currentEraseMask(source: Bitmap): BooleanArray? {
-        if (!binding.maskView.hasMask()) {
-            toast(getString(R.string.error_no_mask))
-            return null
-        }
-        if (binding.maskView.width <= 0 || binding.maskView.height <= 0) {
-            toast(getString(R.string.error_no_mask))
-            return null
-        }
-        val fit = MaskGeometry.fitCenter(
-            binding.maskView.width,
-            binding.maskView.height,
-            source.width,
-            source.height
-        )
-        val raw = MaskBitmap.binaryMask(
-            source.width,
-            source.height,
-            binding.maskView.strokes.toList(),
-            fit
-        )
-        val grown = MaskBitmap.dilate(raw, source.width, source.height, 1)
-        if (grown.none { it }) {
-            toast(getString(R.string.error_no_mask))
-            return null
-        }
-        return grown
-    }
-
-    private var lastInpaintLabel: String = ""
+    private fun studio(): StudioPortraitEnhancer =
+        studioEnhancer ?: StudioPortraitEnhancer(this).also { studioEnhancer = it }
 
     /** 편집 결과를 화면과 세션에 반영합니다. (테스트에서도 부릅니다) */
-    internal fun applyEditedImage(bitmap: Bitmap) {
+    internal fun applyEditedImage(bitmap: Bitmap, message: String = getString(R.string.done_edit)) {
         session.applyEdit(bitmap)
         regionSelecting = false
         binding.maskView.reset()
         refreshPhoto()
         updateUiForMode()
-        val done = if (mode == EditMode.ERASER && lastInpaintLabel.isNotEmpty()) {
-            getString(R.string.done_eraser, lastInpaintLabel)
-        } else {
-            getString(R.string.done_edit)
-        }
-        setStatus(done)
-        toast(done)
+        setStatus(message)
+        toast(message)
     }
 
     // ---------------------------------------------------------------- 되돌리기 · 원본 비교
@@ -676,80 +711,6 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         dialog.show()
     }
 
-    // ---------------------------------------------------------------- 고화질 지우개 모델
-
-    /** 와이파이이고 아직 없으면, 사용자를 방해하지 않고 조용히 받아 둡니다. */
-    private fun startLamaAutoDownload() {
-        if (!AutoDownloadPolicy.shouldStart(lamaStore.isReady(), networkGate.isUnmetered(), downloadingLama)) {
-            return
-        }
-        downloadLama(background = true)
-    }
-
-    private fun downloadLama(background: Boolean) {
-        if (downloadingLama) return
-        downloadingLama = true
-        lamaPercent = 0
-        lamaError = null
-        refreshLamaStatus()
-
-        val installer = ModelInstaller(
-            modelFile = lamaStore.modelFile,
-            zipFile = lamaStore.zipPart,
-            tflitePart = lamaStore.tflitePart,
-            spec = LamaModelStore.SPEC
-        )
-        downloadExecutor.execute {
-            var lastPercent = -1
-            val result = installer.install { done, total ->
-                val percent = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else -1
-                if (percent != lastPercent) {
-                    lastPercent = percent
-                    mainHandler.post {
-                        lamaPercent = percent
-                        refreshLamaStatus()
-                    }
-                }
-            }
-            mainHandler.post {
-                downloadingLama = false
-                when (result) {
-                    is ModelInstaller.Result.Ready -> {
-                        lamaPercent = -1
-                        refreshLamaStatus()
-                        if (!isFinishing) toast(getString(R.string.lama_ready))
-                    }
-
-                    is ModelInstaller.Result.Failed -> {
-                        lamaPercent = -1
-                        lamaError = result.message
-                        refreshLamaStatus()
-                        if (!background && !isFinishing) {
-                            showAlert(getString(R.string.lama_failed, result.message))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun refreshLamaStatus() {
-        val dialogBinding = settingsBinding ?: return
-        dialogBinding.lamaStatus.text = lamaStatusText()
-        dialogBinding.btnLamaDownload.visibility =
-            if (lamaStore.isReady() || downloadingLama) View.GONE else View.VISIBLE
-        dialogBinding.btnLamaDelete.visibility =
-            if (lamaStore.isReady()) View.VISIBLE else View.GONE
-    }
-
-    private fun lamaStatusText(): String = when {
-        downloadingLama && lamaPercent >= 0 -> getString(R.string.lama_downloading, lamaPercent)
-        downloadingLama -> getString(R.string.lama_downloading_unknown)
-        lamaStore.isReady() -> getString(R.string.lama_ready_status, lamaStore.sizeText())
-        lamaError != null -> getString(R.string.lama_failed, lamaError ?: "")
-        else -> getString(R.string.lama_none)
-    }
-
     // ---------------------------------------------------------------- 다이얼로그
 
     private fun showAlert(message: String) {
@@ -764,18 +725,6 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         val dialogBinding = DialogSettingsBinding.inflate(layoutInflater)
         settingsBinding = dialogBinding
 
-        refreshLamaStatus()
-        dialogBinding.btnLamaDownload.setOnClickListener { downloadLama(background = false) }
-        dialogBinding.btnLamaDelete.setOnClickListener {
-            AlertDialog.Builder(this)
-                .setMessage(R.string.lama_delete_confirm)
-                .setPositiveButton(R.string.lama_delete) { _, _ ->
-                    lamaStore.delete()
-                    refreshLamaStatus()
-                }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
-        }
         dialogBinding.btnCheckUpdate.setOnClickListener { checkForUpdate(dialogBinding) }
         dialogBinding.btnInstallUpdate.setOnClickListener { startUpdateInstall(dialogBinding) }
 
@@ -996,19 +945,11 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         executor.shutdownNow()
         ocrEngine?.close()
         ocrEngine = null
-        stylizer?.close()
-        stylizer = null
-        inpainter?.let { runCatching { it.close() } }
-        inpainter = null
-        portraitEnhancer?.let { runCatching { it.close() } }
-        portraitEnhancer = null
+        studioEnhancer?.let { runCatching { it.close() } }
+        studioEnhancer = null
     }
 
     // ---------------------------------------------------------------- MaskOverlayView.Listener
-
-    override fun onMaskChanged(hasContent: Boolean) {
-        binding.btnApplyMask.alpha = if (hasContent) 1f else 0.45f
-    }
 
     override fun onRegionChanged(rect: RectF?) {
         binding.btnOcrRegionApply.visibility = if (rect != null) View.VISIBLE else View.GONE

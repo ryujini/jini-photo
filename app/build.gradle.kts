@@ -31,8 +31,8 @@ android {
         applicationId = "com.ryujini.jiniphoto"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.1.2"
+        versionCode = 5
+        versionName = "1.1.3"
 
         resValue("string", "app_name", "지니포토")
 
@@ -74,12 +74,12 @@ android {
         viewBinding = true
     }
 
-    // v1.1.1: 온디바이스 AI 모델 두 개를 APK 안에 넣습니다.
-    //   assets/models/animeganv2_hayao_256.tflite  (캐리커처, 4.2MB)
-    //   assets/models/migan_512_places2.tflite     (지우개, 15.6MB)
-    // 압축하지 않아야 Interpreter 가 파일을 그대로 매핑해 열 수 있어 시작이 빠릅니다.
+    // v1.1.3: 스튜디오 인물 보정 모델 두 개를 APK 안에 넣습니다.
+    //   assets/models/face_landmarker.task        (얼굴 468점, 3.7MB)
+    //   assets/models/pose_landmarker_heavy.task  (몸매·분할, 30.6MB)
+    // 압축하지 않아야 MediaPipe 가 파일을 그대로 매핑해 열 수 있어 시작이 빠릅니다.
     androidResources {
-        noCompress += "tflite"
+        noCompress += listOf("task", "tflite")
     }
 
     compileOptions {
@@ -107,7 +107,7 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
-        // ML Kit·TFLite 네이티브 라이브러리를 압축해 내려받는 크기를 줄입니다(설치할 때 풀립니다).
+        // 네이티브 라이브러리를 압축해 내려받는 크기를 줄입니다(설치할 때 풀립니다).
         jniLibs {
             useLegacyPackaging = true
         }
@@ -123,13 +123,8 @@ dependencies {
     // GitHub 릴리스 응답(JSON) 해석
     implementation("com.google.code.gson:gson:2.10.1")
 
-    // 온디바이스 AI 추론 (캐리커처 AnimeGANv2 · 지우개 MI-GAN / LaMa)
-    implementation("org.tensorflow:tensorflow-lite:2.16.1")
-
-    // 인물 보정: 인물·배경 분리 + 얼굴 잡티 + 포즈 기반 슬림
-    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
-    implementation("com.google.mlkit:face-detection:16.1.7")
-    implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
+    // 온디바이스 얼굴 메시 · 포즈 (Face Landmarker 468점 + Pose Landmarker Heavy)
+    implementation("com.google.mediapipe:tasks-vision:0.10.14")
 
     // 온디바이스 글자 인식 (한국어 + 라틴 문자)
     implementation("com.google.mlkit:text-recognition-korean:16.0.1")
@@ -138,8 +133,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.12.2")
     testImplementation("androidx.test:core-ktx:1.5.0")
-    // .tflite 파일이 진짜 TFLite flatbuffer 인지(입출력 모양까지) 단위 테스트에서 읽습니다.
-    testImplementation("org.tensorflow:tensorflow-lite-metadata:0.1.0-rc2")
 }
 
 // 이 빌드 환경은 프로세스/스레드 수 제한이 낮아 테스트 JVM 도 작게 띄웁니다.

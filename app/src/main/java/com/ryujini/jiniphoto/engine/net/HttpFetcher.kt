@@ -1,8 +1,7 @@
-package com.ryujini.jiniphoto.engine.inpaint
+package com.ryujini.jiniphoto.engine.net
 
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -16,7 +15,7 @@ interface HttpFetcher {
     fun download(url: String, target: File, expectedBytes: Long, onProgress: (Long, Long) -> Unit): Long
 }
 
-/** 실제 HTTP 내려받기. 와이파이에서 조용히 받는 데 씁니다. */
+/** 실제 HTTP 내려받기. 와이파이에서 새 버전 APK 를 조용히 받는 데 씁니다. */
 class UrlConnectionFetcher(
     private val connectTimeoutMs: Int = 20_000,
     private val readTimeoutMs: Int = 30_000,
@@ -82,27 +81,5 @@ class UrlConnectionFetcher(
         connection.setRequestProperty("User-Agent", userAgent)
         if (from > 0) connection.setRequestProperty("Range", "bytes=$from-")
         return connection
-    }
-}
-
-/** zip 안의 모델 파일 하나를 꺼냅니다. */
-object ZipExtract {
-
-    fun extractEntry(zipFile: File, entryName: String, target: File): Boolean {
-        java.util.zip.ZipFile(zipFile).use { zip ->
-            val entry = zip.getEntry(entryName) ?: zip.entries().asSequence()
-                .firstOrNull { !it.isDirectory && it.name.endsWith(entryName.substringAfterLast('/')) }
-                ?: return false
-            val input = zip.getInputStream(entry)
-            return copy(input, target)
-        }
-    }
-
-    private fun copy(input: InputStream, target: File): Boolean = input.use { source ->
-        FileOutputStream(target, false).use { output ->
-            source.copyTo(output, 128 * 1024)
-            output.flush()
-        }
-        true
     }
 }

@@ -1,0 +1,64 @@
+package com.ryujini.jiniphoto.retouch
+
+/**
+ * 스튜디오 인물 보정 한 벌의 수치.
+ *
+ * 모든 값은 사진 크기에 대한 **비율**이라, 작은 썸네일이든 1600px 사본이든
+ * 같은 느낌으로 보정됩니다. (픽셀 단위가 아니라서 기기·해상도에 흔들리지 않습니다)
+ *
+ *  - [jawSlimStrength]      : 턱선을 얼굴 폭의 몇 %만큼 안으로 당길지
+ *  - [cheekSlimStrength]    : 광대/볼을 얼굴 폭의 몇 %만큼 안으로 당길지
+ *  - [chinLengthOffset]     : 턱 길이 보정(음수 = 짧게). 얼굴 높이에 대한 비율
+ *  - [warpRadiusRatio]      : 워핑이 영향을 주는 반경(얼굴 폭에 대한 비율)
+ *  - [bodySlimStrength]     : 몸매 실루엣을 몸 반폭의 몇 %만큼 안으로 당길지
+ *  - [fineBlurRadiusRatio]  : 1차 미세 블러 반지름(사진 짧은 변에 대한 비율)
+ *  - [broadBlurRadiusRatio] : 2차 광역 블러 반지름(사진 짧은 변에 대한 비율)
+ *  - [fineMix]              : 1차(미세) 블러를 얼마나 섞을지 0~1
+ *  - [broadMix]             : 2차(광역) 블러를 얼마나 섞을지 0~1
+ *  - [highFreqTextureGain]  : 보존할 고주파(모공·피부결) 배율. 1.0 = 그대로
+ *  - [maskFeatherRatio]     : 피부 마스크 테두리를 흐리는 폭(짧은 변 대비)
+ *  - [skinTone]             : 피부 톤을 밝게 하는 정도(0~)
+ */
+data class RetouchSettings(
+    val meshGridSize: Int = 160,
+    val jawSlimStrength: Float = 0.028f,
+    val cheekSlimStrength: Float = 0.022f,
+    val chinLengthOffset: Float = -0.008f,
+    val warpRadiusRatio: Float = 0.48f,
+    val bodySlimStrength: Float = 0.024f,
+    val fineBlurRadiusRatio: Float = 0.006f,
+    val broadBlurRadiusRatio: Float = 0.024f,
+    val fineMix: Float = 0.72f,
+    val broadMix: Float = 0.65f,
+    val highFreqTextureGain: Float = 1.14f,
+    val maskFeatherRatio: Float = 0.020f,
+    val skinTone: Float = 0f
+) {
+
+    /** 손가락 슬라이더·프리셋에서 온 값이 범위를 벗어나도 사진을 망치지 않게 다듬습니다. */
+    fun sanitized(): RetouchSettings = copy(
+        meshGridSize = meshGridSize.coerceIn(16, 320),
+        jawSlimStrength = jawSlimStrength.coerceIn(0f, MAX_SLIM),
+        cheekSlimStrength = cheekSlimStrength.coerceIn(0f, MAX_SLIM),
+        chinLengthOffset = chinLengthOffset.coerceIn(-MAX_CHIN, MAX_CHIN),
+        warpRadiusRatio = warpRadiusRatio.coerceIn(0.15f, 0.9f),
+        bodySlimStrength = bodySlimStrength.coerceIn(0f, MAX_SLIM),
+        fineBlurRadiusRatio = fineBlurRadiusRatio.coerceIn(0f, 0.05f),
+        broadBlurRadiusRatio = broadBlurRadiusRatio.coerceIn(0f, 0.06f),
+        fineMix = fineMix.coerceIn(0f, 1f),
+        broadMix = broadMix.coerceIn(0f, 1f),
+        highFreqTextureGain = highFreqTextureGain.coerceIn(0.5f, 2f),
+        maskFeatherRatio = maskFeatherRatio.coerceIn(0f, 0.08f),
+        skinTone = skinTone.coerceIn(0f, 0.2f)
+    )
+
+    /** 윤곽을 전혀 건드리지 않는지(피부만 깔끔 모드). */
+    val warpsNothing: Boolean
+        get() = jawSlimStrength <= 0f && cheekSlimStrength <= 0f &&
+            chinLengthOffset == 0f && bodySlimStrength <= 0f
+
+    companion object {
+        const val MAX_SLIM = 0.08f
+        const val MAX_CHIN = 0.04f
+    }
+}
