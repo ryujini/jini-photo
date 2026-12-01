@@ -71,8 +71,10 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     private var ocrEngine: TextOcr? = null
 
     private var stylizer: AnimeGanStylizer? = null
-    private val inpainter by lazy { InpaintingFacade(this, lamaStore) }
-    private val portraitEnhancer by lazy { MlKitPortraitEnhancer() }
+
+    // 무거운 모델은 처음 쓸 때만 엽니다(앱을 닫을 때 괜히 새로 열지 않도록 null 로 둡니다).
+    private var inpainter: InpaintingFacade? = null
+    private var portraitEnhancer: MlKitPortraitEnhancer? = null
 
     private var downloadingLama = false
     private var lamaPercent = -1
@@ -332,7 +334,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             val result = try {
                 when (target) {
                     EditMode.CARICATURE -> caricature(source)
-                    EditMode.RETOUCH -> portraitEnhancer.enhance(source) { message ->
+                    EditMode.RETOUCH -> portrait().enhance(source) { message ->
                         mainHandler.post { if (busy) binding.progressText.text = message }
                     }
                     EditMode.ERASER -> eraseMask?.let { inpaint(source, it) }
@@ -373,10 +375,16 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
                 work.height
             )
         }
-        val outcome = inpainter.inpaint(work, workMask)
+        val outcome = inpaintFacade().inpaint(work, workMask)
         lastInpaintLabel = outcome.engineLabel
         return outcome.bitmap
     }
+
+    private fun inpaintFacade(): InpaintingFacade =
+        inpainter ?: InpaintingFacade(this, lamaStore).also { inpainter = it }
+
+    private fun portrait(): MlKitPortraitEnhancer =
+        portraitEnhancer ?: MlKitPortraitEnhancer().also { portraitEnhancer = it }
 
     /** 지금 화면의 지우개 표시를 사진 좌표 마스크로. 비어 있으면 안내하고 null. */
     private fun currentEraseMask(source: Bitmap): BooleanArray? {
@@ -850,8 +858,10 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         ocrEngine = null
         stylizer?.close()
         stylizer = null
-        runCatching { inpainter.close() }
-        runCatching { portraitEnhancer.close() }
+        inpainter?.let { runCatching { it.close() } }
+        inpainter = null
+        portraitEnhancer?.let { runCatching { it.close() } }
+        portraitEnhancer = null
     }
 
     // ---------------------------------------------------------------- MaskOverlayView.Listener
