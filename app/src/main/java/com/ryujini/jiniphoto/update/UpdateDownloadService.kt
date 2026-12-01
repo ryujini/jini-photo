@@ -31,11 +31,13 @@ class UpdateDownloadService : Service() {
         val url = intent?.getStringExtra(EXTRA_URL)
         val version = intent?.getStringExtra(EXTRA_VERSION)
         if (intent?.action != ACTION_START || url.isNullOrBlank() || version.isNullOrBlank()) {
+            finishQuietly(version)
             stopSelf(startId)
             return START_NOT_STICKY
         }
         // 같은 버전을 두 번 내려받지 않습니다.
         if (running) {
+            finishQuietly(version)
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -83,6 +85,21 @@ class UpdateDownloadService : Service() {
         worker.start()
 
         return START_NOT_STICKY
+    }
+
+    /**
+     * 아무 일 없이 끝낼 때도 포그라운드 알림을 한 번 부렀다가 내립니다.
+     * `startForegroundService` 로 시작된 경우 5초 안에 `startForeground` 를 부르지 않으면
+     * 시스템이 앱을 죽이기 때문입니다.
+     */
+    private fun finishQuietly(version: String?) {
+        ServiceCompat.startForeground(
+            this,
+            UpdateNotifications.ID_PROGRESS,
+            UpdateNotifications.progress(this, version.orEmpty(), -1),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        )
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     }
 
     private fun finish(version: String, autoInstall: Boolean, outcome: UpdateApkDownloader.Outcome) {
