@@ -1,6 +1,5 @@
 package com.ryujini.jiniphoto
 
-import com.ryujini.jiniphoto.engine.Engine
 import com.ryujini.jiniphoto.engine.PixelOps
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,15 +14,6 @@ class OnDeviceEngineTest {
 
     private fun argb(r: Int, g: Int, b: Int): Int =
         (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-
-    @Test
-    fun `처리 방식 기본값은 온디바이스이고 알 수 없는 값도 온디바이스로 돌아온다`() {
-        assertEquals(Engine.ON_DEVICE, Engine.fromId(null))
-        assertEquals(Engine.ON_DEVICE, Engine.fromId(""))
-        assertEquals(Engine.ON_DEVICE, Engine.fromId("gemini-2"))
-        assertEquals(Engine.GEMINI, Engine.fromId("gemini"))
-        assertEquals(Engine.ON_DEVICE, Engine.fromId(" ON_DEVICE "))
-    }
 
     @Test
     fun `피부색 판정 - 피부는 잡고 회색과 파랑은 거른다`() {

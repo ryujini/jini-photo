@@ -63,6 +63,9 @@ object MaskGeometry {
     /** 화면에서의 브러시 반지름을 사진 픽셀 반지름으로 바꿉니다. */
     fun brushRadiusInImage(viewRadius: Float, fit: FitCenter): Float = viewRadius / fit.scale
 
+    /** 0~1 비율로 나타낸 사각형. */
+    data class Rect01(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
     /** 사진 좌표 사각형을 0~1 정규화 좌표로 바꿉니다. */
     fun normalize(
         left: Float,
@@ -71,12 +74,12 @@ object MaskGeometry {
         bottom: Float,
         imageWidth: Int,
         imageHeight: Int
-    ): com.ryujini.jiniphoto.ai.PromptTemplates.NormRect {
+    ): Rect01 {
         val l = min(left, right).coerceIn(0f, imageWidth.toFloat()) / imageWidth
         val r = max(left, right).coerceIn(0f, imageWidth.toFloat()) / imageWidth
         val t = min(top, bottom).coerceIn(0f, imageHeight.toFloat()) / imageHeight
         val b = max(top, bottom).coerceIn(0f, imageHeight.toFloat()) / imageHeight
-        return com.ryujini.jiniphoto.ai.PromptTemplates.NormRect(l, t, r, b)
+        return Rect01(l, t, r, b)
     }
 
     /**
@@ -86,7 +89,7 @@ object MaskGeometry {
     fun strokesBounds(
         strokes: List<MaskStroke>,
         fit: FitCenter
-    ): com.ryujini.jiniphoto.ai.PromptTemplates.NormRect? {
+    ): Rect01? {
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE

@@ -13,42 +13,36 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.OpenableColumns
 import android.view.MotionEvent
 import android.view.View
-import android.widget.ArrayAdapter
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.ryujini.jiniphoto.ai.PromptTemplates
-import com.ryujini.jiniphoto.data.ApiKeyResolver
-import com.ryujini.jiniphoto.data.ApiKeyStore
 import com.ryujini.jiniphoto.databinding.ActivityMainBinding
 import com.ryujini.jiniphoto.databinding.DialogOcrBinding
 import com.ryujini.jiniphoto.databinding.DialogSettingsBinding
-import com.ryujini.jiniphoto.engine.Engine
-import com.ryujini.jiniphoto.engine.EngineStore
+import com.ryujini.jiniphoto.engine.EditSession
 import com.ryujini.jiniphoto.engine.OnDeviceEditor
+import com.ryujini.jiniphoto.engine.caricature.AnimeGanStylizer
+import com.ryujini.jiniphoto.engine.inpaint.AutoDownloadPolicy
+import com.ryujini.jiniphoto.engine.inpaint.InpaintingFacade
+import com.ryujini.jiniphoto.engine.inpaint.LamaModelStore
+import com.ryujini.jiniphoto.engine.inpaint.ModelInstaller
+import com.ryujini.jiniphoto.engine.net.AndroidNetworkGate
+import com.ryujini.jiniphoto.engine.net.NetworkGate
 import com.ryujini.jiniphoto.image.BitmapLoader
 import com.ryujini.jiniphoto.image.ImageSaver
 import com.ryujini.jiniphoto.mask.MaskBitmap
-import com.ryujini.jiniphoto.mask.MaskCompositor
 import com.ryujini.jiniphoto.mask.MaskGeometry
 import com.ryujini.jiniphoto.mask.MaskOverlayView
-import com.ryujini.jiniphoto.modelshare.ModelShareClient
-import com.ryujini.jiniphoto.modelshare.ModelShareContract
-import com.ryujini.jiniphoto.modelshare.ModelShareSize
-import com.ryujini.jiniphoto.modelshare.SharedModelDownloader
-import com.ryujini.jiniphoto.modelshare.SharedModelStore
-import com.ryujini.jiniphoto.net.GeminiErrors
-import com.ryujini.jiniphoto.net.GeminiImageClient
-import com.ryujini.jiniphoto.net.GeminiModels
 import com.ryujini.jiniphoto.ocr.TextOcr
+import com.ryujini.jiniphoto.retouch.MlKitPortraitEnhancer
 import com.ryujini.jiniphoto.update.Releases
 import com.ryujini.jiniphoto.update.UpdateClient
+import java.io.File
 import java.util.concurrent.Executors
 
 /** 앱의 네 가지 기능. */
@@ -57,34 +51,32 @@ enum class EditMode { NONE, CARICATURE, RETOUCH, ERASER, OCR }
 class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     private lateinit var binding: ActivityMainBinding
-    private lateinit var keyStore: ApiKeyStore
-    private lateinit var engineStore: EngineStore
-    private lateinit var modelStore: SharedModelStore
-    private lateinit var shareClient: ModelShareClient
-    private val updateClient by lazy { UpdateClient(this) }
+    private lateinit var updateClient: UpdateClient
+    private lateinit var networkGate: NetworkGate
+    private lateinit var lamaStore: LamaModelStore
 
-    /** 열려 있는 설정 창. 진행률·상태 글자를 여기에 바로 반영합니다. */
+    /** 편집 중인 사진의 상태(원본 · 저장본 · 지금 화면 · 저장 여부). */
+    internal val session = EditSession<Bitmap>()
+
     private var settingsBinding: DialogSettingsBinding? = null
     private var pendingUpdate: Releases.Info? = null
-    private var modelDownloader: SharedModelDownloader? = null
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    /** 갤러리에서 불러온 그대로의 사진(원본 비교용). */
-    private var baseImage: Bitmap? = null
-
-    /** 지금 화면에 보이는(편집이 반영된) 사진. */
-    private var currentImage: Bitmap? = null
-
-    /** 되돌리기용 이전 상태들(최대 4단계). */
-    private val history = ArrayDeque<Bitmap>()
 
     private var mode: EditMode = EditMode.NONE
     private var regionSelecting = false
     private var busy = false
     private var ocrEngine: TextOcr? = null
-    private var pendingAfterKey: (() -> Unit)? = null
+
+    private var stylizer: AnimeGanStylizer? = null
+    private val inpainter by lazy { InpaintingFacade(this, lamaStore) }
+    private val portraitEnhancer by lazy { MlKitPortraitEnhancer() }
+
+    private var downloadingLama = false
+    private var lamaPercent = -1
+    private var lamaError: String? = null
 
     private val pickPhoto =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -100,26 +92,20 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             }
         }
 
-    /** 공유 모델 파일을 직접 고를 때(기기에 이미 받아 둔 .litertlm 등). */
-    private val importModel =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-            if (uri != null) importSharedModel(uri)
-        }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        keyStore = ApiKeyStore(this)
-        engineStore = EngineStore(this)
-        modelStore = SharedModelStore(this)
-        shareClient = ModelShareClient(this)
+        updateClient = UpdateClient(this)
+        networkGate = AndroidNetworkGate(this)
+        lamaStore = LamaModelStore(File(filesDir, "models"))
         binding.maskView.listener = this
 
         setupClicks()
         setupBrush()
         updateUiForMode()
+        startLamaAutoDownload()
     }
 
     // ---------------------------------------------------------------- UI 설정
@@ -184,7 +170,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     }
 
     private fun updateUiForMode() {
-        val hasPhoto = currentImage != null
+        val hasPhoto = session.current != null
 
         binding.emptyState.visibility = if (hasPhoto) View.GONE else View.VISIBLE
         binding.photoView.visibility = if (hasPhoto) View.VISIBLE else View.INVISIBLE
@@ -204,12 +190,27 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
         refreshMaskTools()
         updateModeCards()
+        updateSaveUi()
 
         when {
             mode == EditMode.ERASER -> setStatus(getString(R.string.notice_mask))
             regionSelecting -> setStatus(getString(R.string.notice_ocr_region))
-            else -> setStatus(null)
+            else -> setStatus(if (session.dirty) getString(R.string.notice_unsaved) else null)
         }
+    }
+
+    /** 저장 버튼을 한눈에 보이게: 저장할 것이 있으면 색을 채우고 글자도 바꿉니다. */
+    private fun updateSaveUi() {
+        val dirty = session.dirty
+        val hasPhoto = session.current != null
+        binding.btnSave.setBackgroundResource(
+            if (hasPhoto && dirty) R.drawable.bg_save_active else R.drawable.bg_save
+        )
+        binding.btnSave.setText(if (dirty) R.string.save_now else R.string.save)
+        binding.btnSave.alpha = if (hasPhoto) 1f else 0.5f
+        binding.btnSave.contentDescription = getString(
+            if (dirty) R.string.save_needed_description else R.string.save_description
+        )
     }
 
     private fun refreshMaskTools() {
@@ -240,16 +241,6 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
-    private fun errorText(kind: GeminiErrors.Kind, raw: String): String = when (kind) {
-        GeminiErrors.Kind.INVALID_KEY -> getString(R.string.error_invalid_key)
-        GeminiErrors.Kind.QUOTA -> getString(R.string.error_quota)
-        GeminiErrors.Kind.BLOCKED -> getString(R.string.error_blocked)
-        GeminiErrors.Kind.NETWORK -> getString(R.string.error_network)
-        GeminiErrors.Kind.NO_IMAGE -> getString(R.string.error_no_image_in_response)
-        GeminiErrors.Kind.MODEL_UNAVAILABLE -> getString(R.string.error_generic, raw)
-        GeminiErrors.Kind.UNKNOWN -> getString(R.string.error_generic, raw)
-    }
-
     // ---------------------------------------------------------------- 사진 불러오기
 
     private fun loadPhoto(uri: Uri) {
@@ -265,27 +256,47 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
                     showAlert(getString(R.string.photo_open_failed))
                     return@post
                 }
-                baseImage = bitmap
-                currentImage = bitmap
-                history.clear()
-                regionSelecting = false
-                mode = EditMode.NONE
-                binding.photoView.setImageBitmap(bitmap)
-                binding.maskView.reset()
-                updateUiForMode()
-                setStatus(null)
+                applyLoadedPhoto(bitmap)
             }
         }
     }
 
-    // ---------------------------------------------------------------- 모드와 Gemini
+    /** 불러온 사진을 편집 세션과 화면에 올립니다. (테스트에서도 부릅니다) */
+    internal fun applyLoadedPhoto(bitmap: Bitmap) {
+        session.load(bitmap)
+        mode = EditMode.NONE
+        regionSelecting = false
+        binding.maskView.reset()
+        refreshPhoto()
+        updateUiForMode()
+        setStatus(null)
+    }
 
+    private fun refreshPhoto() {
+        binding.photoView.setImageBitmap(session.current)
+    }
+
+    // ---------------------------------------------------------------- 모드 선택
+
+    /**
+     * 모드 탭을 눌렀을 때.
+     *
+     * 요구사항 v1.1.1-2: 저장하지 않은 편집이 있는데 **다른 탭**으로 옮기면
+     * 그 편집을 버리고 원본(마지막으로 저장한 사진)으로 되돌립니다.
+     */
     private fun selectMode(selected: EditMode) {
-        if (currentImage == null) {
+        if (session.current == null) {
             toast(getString(R.string.need_photo))
             return
         }
         if (busy) return
+
+        val changedTab = selected != mode
+        if (changedTab && session.discardUnsaved()) {
+            binding.maskView.reset()
+            refreshPhoto()
+            toast(getString(R.string.restored_original))
+        }
 
         mode = selected
         regionSelecting = false
@@ -293,29 +304,13 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         updateUiForMode()
 
         when (selected) {
-            EditMode.CARICATURE -> runEdit(EditMode.CARICATURE)
-            EditMode.RETOUCH -> runEdit(EditMode.RETOUCH)
-            EditMode.ERASER -> Unit
-            EditMode.OCR -> Unit
-            EditMode.NONE -> Unit
+            EditMode.CARICATURE, EditMode.RETOUCH -> runEdit(selected)
+            EditMode.ERASER, EditMode.OCR, EditMode.NONE -> Unit
         }
     }
 
-    /** 설정에서 고른 처리 방식으로 보냅니다: 폰 안(기본) 또는 Gemini. */
     private fun runEdit(target: EditMode) {
-        if (engineStore.engine == Engine.GEMINI) {
-            runGemini(target)
-        } else {
-            runOnDevice(target)
-        }
-    }
-
-    /**
-     * 온디바이스 처리. 인터넷도 API 키도 쓰지 않고 폰 안에서만 계산합니다.
-     * 결과는 원본과 같은 크기의 사진으로 돌아옵니다.
-     */
-    private fun runOnDevice(target: EditMode) {
-        val source = currentImage ?: return
+        val source = session.current ?: return
         if (busy) return
 
         val workingText = when (target) {
@@ -327,32 +322,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
         var mask: BooleanArray? = null
         if (target == EditMode.ERASER) {
-            if (!binding.maskView.hasMask()) {
-                toast(getString(R.string.error_no_mask))
-                return
-            }
-            if (binding.maskView.width <= 0 || binding.maskView.height <= 0) {
-                toast(getString(R.string.error_no_mask))
-                return
-            }
-            val fit = MaskGeometry.fitCenter(
-                binding.maskView.width,
-                binding.maskView.height,
-                source.width,
-                source.height
-            )
-            val raw = MaskBitmap.binaryMask(
-                source.width,
-                source.height,
-                binding.maskView.strokes.toList(),
-                fit
-            )
-            val grown = MaskBitmap.dilate(raw, source.width, source.height, 1)
-            if (grown.none { it }) {
-                toast(getString(R.string.error_no_mask))
-                return
-            }
-            mask = grown
+            mask = currentEraseMask(source) ?: return
         }
 
         busy = true
@@ -361,9 +331,11 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         executor.execute {
             val result = try {
                 when (target) {
-                    EditMode.CARICATURE -> OnDeviceEditor.caricature(source)
-                    EditMode.RETOUCH -> OnDeviceEditor.retouch(source)
-                    EditMode.ERASER -> eraseMask?.let { OnDeviceEditor.erase(source, it) }
+                    EditMode.CARICATURE -> caricature(source)
+                    EditMode.RETOUCH -> portraitEnhancer.enhance(source) { message ->
+                        mainHandler.post { if (busy) binding.progressText.text = message }
+                    }
+                    EditMode.ERASER -> eraseMask?.let { inpaint(source, it) }
                     else -> null
                 }
             } catch (e: OutOfMemoryError) {
@@ -375,7 +347,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
                 busy = false
                 hideProgress()
                 if (result == null) {
-                    showAlert(getString(R.string.error_generic, "폰 안에서 처리하지 못했습니다"))
+                    showAlert(getString(R.string.error_generic, getString(R.string.error_on_device)))
                 } else {
                     applyEditedImage(result)
                 }
@@ -383,124 +355,97 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         }
     }
 
-    private fun runGemini(target: EditMode) {
-        val source = currentImage ?: return
-        if (busy) return
-
-        val key = ApiKeyResolver.resolve(keyStore.savedKey, BuildConfig.GEMINI_API_KEY)
-        if (key.isNullOrBlank()) {
-            pendingAfterKey = { runGemini(target) }
-            showNeedKeyDialog()
-            return
-        }
-
-        val prompt: String
-        val workingText: String
-        var sendBitmap: Bitmap = source
-
-        when (target) {
-            EditMode.CARICATURE -> {
-                prompt = PromptTemplates.caricature()
-                workingText = getString(R.string.working_caricature)
-            }
-
-            EditMode.RETOUCH -> {
-                prompt = PromptTemplates.portraitRetouch()
-                workingText = getString(R.string.working_retouch)
-            }
-
-            EditMode.ERASER -> {
-                if (!binding.maskView.hasMask()) {
-                    toast(getString(R.string.error_no_mask))
-                    return
-                }
-                if (binding.maskView.width <= 0 || binding.maskView.height <= 0) {
-                    toast(getString(R.string.error_no_mask))
-                    return
-                }
-                val fit = MaskGeometry.fitCenter(
-                    binding.maskView.width,
-                    binding.maskView.height,
-                    source.width,
-                    source.height
-                )
-                val annotated = MaskCompositor.annotate(
-                    source,
-                    binding.maskView.strokes.toList(),
-                    fit
-                )
-                val bounds = MaskGeometry.strokesBounds(binding.maskView.strokes.toList(), fit)
-                sendBitmap = annotated
-                prompt = PromptTemplates.objectRemoval(bounds) + "\n\n" + PromptTemplates.maskHint()
-                workingText = getString(R.string.working_eraser)
-            }
-
-            EditMode.OCR, EditMode.NONE -> return
-        }
-
-        val apiBitmap = BitmapLoader.fitForApi(sendBitmap, 1536)
-        busy = true
-        showProgress(workingText)
-
-        executor.execute {
-            val outcome = GeminiImageClient(key).edit(apiBitmap, prompt, keyStore.model)
-            mainHandler.post {
-                busy = false
-                hideProgress()
-                when (outcome) {
-                    is GeminiImageClient.Outcome.Success -> applyEditedImage(outcome.bitmap)
-                    is GeminiImageClient.Outcome.Failure -> handleFailure(outcome, target)
-                }
-            }
-        }
+    private fun caricature(source: Bitmap): Bitmap {
+        val engine = stylizer ?: AnimeGanStylizer.open(this).also { stylizer = it }
+        return engine.stylize(source)
     }
 
-    private fun applyEditedImage(bitmap: Bitmap) {
-        val previous = currentImage
-        if (previous != null) {
-            history.addLast(previous)
-            while (history.size > 4) history.removeFirst()
+    private fun inpaint(source: Bitmap, mask: BooleanArray): Bitmap {
+        val work = OnDeviceEditor.workCopy(source)
+        val workMask = if (work.width == source.width && work.height == source.height) {
+            mask
+        } else {
+            com.ryujini.jiniphoto.engine.PixelOps.resampleMask(
+                mask,
+                source.width,
+                source.height,
+                work.width,
+                work.height
+            )
         }
-        currentImage = bitmap
+        val outcome = inpainter.inpaint(work, workMask)
+        lastInpaintLabel = outcome.engineLabel
+        return outcome.bitmap
+    }
+
+    /** 지금 화면의 지우개 표시를 사진 좌표 마스크로. 비어 있으면 안내하고 null. */
+    private fun currentEraseMask(source: Bitmap): BooleanArray? {
+        if (!binding.maskView.hasMask()) {
+            toast(getString(R.string.error_no_mask))
+            return null
+        }
+        if (binding.maskView.width <= 0 || binding.maskView.height <= 0) {
+            toast(getString(R.string.error_no_mask))
+            return null
+        }
+        val fit = MaskGeometry.fitCenter(
+            binding.maskView.width,
+            binding.maskView.height,
+            source.width,
+            source.height
+        )
+        val raw = MaskBitmap.binaryMask(
+            source.width,
+            source.height,
+            binding.maskView.strokes.toList(),
+            fit
+        )
+        val grown = MaskBitmap.dilate(raw, source.width, source.height, 1)
+        if (grown.none { it }) {
+            toast(getString(R.string.error_no_mask))
+            return null
+        }
+        return grown
+    }
+
+    private var lastInpaintLabel: String = ""
+
+    /** 편집 결과를 화면과 세션에 반영합니다. (테스트에서도 부릅니다) */
+    internal fun applyEditedImage(bitmap: Bitmap) {
+        session.applyEdit(bitmap)
         regionSelecting = false
-        binding.photoView.setImageBitmap(bitmap)
         binding.maskView.reset()
+        refreshPhoto()
         updateUiForMode()
-        setStatus(getString(R.string.done_edit))
-        toast(getString(R.string.done_edit))
-    }
-
-    private fun handleFailure(failure: GeminiImageClient.Outcome.Failure, target: EditMode) {
-        val message = errorText(failure.kind, failure.message)
-        if (failure.kind == GeminiErrors.Kind.INVALID_KEY) {
-            pendingAfterKey = { runGemini(target) }
-            showNeedKeyDialog()
-            return
+        val done = if (mode == EditMode.ERASER && lastInpaintLabel.isNotEmpty()) {
+            getString(R.string.done_eraser, lastInpaintLabel)
+        } else {
+            getString(R.string.done_edit)
         }
-        showAlert(message)
+        setStatus(done)
+        toast(done)
     }
 
     // ---------------------------------------------------------------- 되돌리기 · 원본 비교
 
     private fun undoEdit() {
         if (busy) return
-        val previous = history.removeLastOrNull()
+        val previous = session.undo()
         if (previous == null) {
             toast(getString(R.string.undo_empty))
             return
         }
-        currentImage = previous
-        binding.photoView.setImageBitmap(previous)
         binding.maskView.reset()
         regionSelecting = false
+        refreshPhoto()
         updateUiForMode()
     }
 
     private fun handleCompareTouch(view: View, event: MotionEvent): Boolean {
-        val original = baseImage ?: return false
+        val original = session.base ?: return false
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (currentImage != null) {
+                if (session.current != null) {
                     view.isPressed = true
                     binding.photoView.setImageBitmap(original)
                     setStatus(getString(R.string.original_label))
@@ -510,7 +455,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 view.isPressed = false
-                binding.photoView.setImageBitmap(currentImage)
+                refreshPhoto()
                 updateUiForMode()
                 true
             }
@@ -522,7 +467,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     // ---------------------------------------------------------------- 저장 · 공유
 
     private fun requestSave() {
-        if (currentImage == null) {
+        if (session.current == null) {
             toast(getString(R.string.need_photo))
             return
         }
@@ -539,16 +484,17 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     }
 
     private fun saveToGallery() {
-        val image = currentImage ?: return
+        val image = session.current ?: return
         if (busy) return
         busy = true
-        showProgress(getString(R.string.save))
+        showProgress(getString(R.string.saving))
         executor.execute {
             val result = ImageSaver.saveToGallery(this, image)
             mainHandler.post {
                 busy = false
                 hideProgress()
                 if (result.ok) {
+                    onImageSaved()
                     toast(getString(R.string.saved))
                 } else {
                     showAlert(getString(R.string.save_failed, result.error ?: ""))
@@ -557,8 +503,15 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         }
     }
 
+    /** 저장을 마쳤습니다. 이제 이 사진이 '저장된 상태'가 되어 탭을 옮겨도 그대로 남습니다. */
+    internal fun onImageSaved() {
+        session.markSaved()
+        updateSaveUi()
+        setStatus(getString(R.string.saved_keep))
+    }
+
     private fun shareImage() {
-        val image = currentImage ?: run {
+        val image = session.current ?: run {
             toast(getString(R.string.need_photo))
             return
         }
@@ -585,7 +538,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     // ---------------------------------------------------------------- OCR
 
     private fun toggleRegionSelection() {
-        if (currentImage == null) {
+        if (session.current == null) {
             toast(getString(R.string.need_photo))
             return
         }
@@ -598,12 +551,12 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     }
 
     private fun runOcrAll() {
-        val image = currentImage ?: return
+        val image = session.current ?: return
         runOcrOn(image)
     }
 
     private fun runOcrRegion() {
-        val image = currentImage ?: return
+        val image = session.current ?: return
         val rect = binding.maskView.regionRect
         if (rect == null) {
             toast(getString(R.string.error_no_region))
@@ -677,6 +630,80 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         dialog.show()
     }
 
+    // ---------------------------------------------------------------- 고화질 지우개 모델
+
+    /** 와이파이이고 아직 없으면, 사용자를 방해하지 않고 조용히 받아 둡니다. */
+    private fun startLamaAutoDownload() {
+        if (!AutoDownloadPolicy.shouldStart(lamaStore.isReady(), networkGate.isUnmetered(), downloadingLama)) {
+            return
+        }
+        downloadLama(background = true)
+    }
+
+    private fun downloadLama(background: Boolean) {
+        if (downloadingLama) return
+        downloadingLama = true
+        lamaPercent = 0
+        lamaError = null
+        refreshLamaStatus()
+
+        val installer = ModelInstaller(
+            modelFile = lamaStore.modelFile,
+            zipFile = lamaStore.zipPart,
+            tflitePart = lamaStore.tflitePart,
+            spec = LamaModelStore.SPEC
+        )
+        downloadExecutor.execute {
+            var lastPercent = -1
+            val result = installer.install { done, total ->
+                val percent = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else -1
+                if (percent != lastPercent) {
+                    lastPercent = percent
+                    mainHandler.post {
+                        lamaPercent = percent
+                        refreshLamaStatus()
+                    }
+                }
+            }
+            mainHandler.post {
+                downloadingLama = false
+                when (result) {
+                    is ModelInstaller.Result.Ready -> {
+                        lamaPercent = -1
+                        refreshLamaStatus()
+                        if (!isFinishing) toast(getString(R.string.lama_ready))
+                    }
+
+                    is ModelInstaller.Result.Failed -> {
+                        lamaPercent = -1
+                        lamaError = result.message
+                        refreshLamaStatus()
+                        if (!background && !isFinishing) {
+                            showAlert(getString(R.string.lama_failed, result.message))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun refreshLamaStatus() {
+        val dialogBinding = settingsBinding ?: return
+        dialogBinding.lamaStatus.text = lamaStatusText()
+        dialogBinding.btnLamaDownload.visibility =
+            if (lamaStore.isReady() || downloadingLama) View.GONE else View.VISIBLE
+        dialogBinding.btnLamaDelete.visibility =
+            if (lamaStore.isReady()) View.VISIBLE else View.GONE
+    }
+
+    private fun lamaStatusText(): String = when {
+        downloadingLama && lamaPercent >= 0 -> getString(R.string.lama_downloading, lamaPercent)
+        downloadingLama -> getString(R.string.lama_downloading_unknown)
+        lamaStore.isReady() -> getString(R.string.lama_ready_status, lamaStore.sizeText())
+        lamaError != null -> getString(R.string.lama_failed, lamaError ?: "")
+        else -> getString(R.string.lama_none)
+    }
+
     // ---------------------------------------------------------------- 다이얼로그
 
     private fun showAlert(message: String) {
@@ -687,61 +714,22 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             .show()
     }
 
-    private fun showNeedKeyDialog() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.need_key_title)
-            .setMessage(R.string.need_key_body)
-            .setPositiveButton(R.string.enter_key_now) { _, _ -> showSettingsDialog() }
-            .setNegativeButton(R.string.cancel) { _, _ -> pendingAfterKey = null }
-            .show()
-    }
-
     private fun showSettingsDialog() {
         val dialogBinding = DialogSettingsBinding.inflate(layoutInflater)
         settingsBinding = dialogBinding
 
-        val buildKey = BuildConfig.GEMINI_API_KEY
-        val savedKey = keyStore.savedKey
-        val effective = ApiKeyResolver.resolve(savedKey, buildKey)
-
-        val sourceLabel = when (ApiKeyResolver.source(savedKey, buildKey)) {
-            ApiKeyResolver.Source.SAVED -> getString(R.string.api_key_source_saved)
-            ApiKeyResolver.Source.BUILD -> getString(R.string.api_key_source_build)
-            ApiKeyResolver.Source.NONE -> getString(R.string.api_key_source_none)
+        refreshLamaStatus()
+        dialogBinding.btnLamaDownload.setOnClickListener { downloadLama(background = false) }
+        dialogBinding.btnLamaDelete.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.lama_delete_confirm)
+                .setPositiveButton(R.string.lama_delete) { _, _ ->
+                    lamaStore.delete()
+                    refreshLamaStatus()
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
         }
-        dialogBinding.keySourceText.text = getString(
-            R.string.api_key_current,
-            "$sourceLabel (${ApiKeyResolver.mask(effective)})"
-        )
-        dialogBinding.keyInput.hint = if (savedKey.isNullOrBlank()) {
-            getString(R.string.api_key_hint)
-        } else {
-            "저장됨 · ${ApiKeyResolver.mask(savedKey)}"
-        }
-
-        val models = GeminiModels.known
-        val labels = models.map { GeminiModels.labelOf(it) }
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        dialogBinding.modelSpinner.adapter = adapter
-        val currentIndex = models.indexOf(keyStore.model).let { if (it >= 0) it else 0 }
-        dialogBinding.modelSpinner.setSelection(currentIndex)
-
-        refreshEngineCards(dialogBinding)
-        refreshModelShareStatus(dialogBinding)
-
-        dialogBinding.engineOnDevice.setOnClickListener {
-            engineStore.engine = Engine.ON_DEVICE
-            refreshEngineCards(dialogBinding)
-            toast(getString(R.string.notice_on_device))
-        }
-        dialogBinding.engineGemini.setOnClickListener {
-            engineStore.engine = Engine.GEMINI
-            refreshEngineCards(dialogBinding)
-        }
-        dialogBinding.btnModelFind.setOnClickListener { findSharedModel(dialogBinding) }
-        dialogBinding.btnModelDownload.setOnClickListener { downloadSharedModel(dialogBinding) }
-        dialogBinding.btnModelImport.setOnClickListener { importModel.launch(arrayOf("*/*")) }
         dialogBinding.btnCheckUpdate.setOnClickListener { checkForUpdate(dialogBinding) }
         dialogBinding.btnInstallUpdate.setOnClickListener { startUpdateInstall(dialogBinding) }
 
@@ -751,204 +739,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         dialog.setOnDismissListener {
             if (settingsBinding === dialogBinding) settingsBinding = null
         }
-
-        dialogBinding.btnSaveKey.setOnClickListener {
-            val typed = dialogBinding.keyInput.text.toString().trim()
-            if (typed.isNotEmpty()) {
-                keyStore.savedKey = typed
-                toast(getString(R.string.key_saved))
-            }
-            val index = dialogBinding.modelSpinner.selectedItemPosition.coerceIn(0, models.size - 1)
-            keyStore.model = models[index]
-            dialog.dismiss()
-            val pending = pendingAfterKey
-            pendingAfterKey = null
-            pending?.invoke()
-        }
-
-        dialogBinding.btnClearKey.setOnClickListener {
-            keyStore.clearKey()
-            dialogBinding.keyInput.setText("")
-            dialogBinding.keySourceText.text = getString(
-                R.string.api_key_current,
-                getString(R.string.api_key_source_none)
-            )
-            toast(getString(R.string.api_key_cleared))
-        }
-
+        dialogBinding.btnSettingsClose.setOnClickListener { dialog.dismiss() }
         dialog.show()
-    }
-
-    // ---------------------------------------------------------------- 설정: 처리 방식
-
-    private fun refreshEngineCards(dialogBinding: DialogSettingsBinding) {
-        val onDevice = engineStore.engine == Engine.ON_DEVICE
-        dialogBinding.engineOnDevice.setBackgroundResource(
-            if (onDevice) R.drawable.bg_mode_selected else R.drawable.bg_mode
-        )
-        dialogBinding.engineGemini.setBackgroundResource(
-            if (onDevice) R.drawable.bg_mode else R.drawable.bg_mode_selected
-        )
-        // Gemini 를 고르지 않았으면 키·모델 칸은 흐리게 둡니다.
-        dialogBinding.geminiSection.alpha = if (onDevice) 0.55f else 1f
-    }
-
-    // ---------------------------------------------------------------- 설정: 공유 모델
-
-    private fun refreshModelShareStatus(dialogBinding: DialogSettingsBinding) {
-        dialogBinding.modelShareStatus.setText(R.string.modelshare_checking)
-        executor.execute {
-            val model = modelStore.activeModel()
-            val text = when {
-                model == null -> getString(R.string.modelshare_none)
-                model.authority == ModelShareContract.LOCAL_AUTHORITY ->
-                    getString(R.string.modelshare_local, ModelShareSize.text(model.sizeBytes))
-                else -> getString(
-                    R.string.modelshare_linked,
-                    model.appLabel,
-                    ModelShareSize.text(model.sizeBytes)
-                )
-            }
-            mainHandler.post {
-                if (settingsBinding === dialogBinding) dialogBinding.modelShareStatus.text = text
-            }
-        }
-    }
-
-    private fun findSharedModel(dialogBinding: DialogSettingsBinding) {
-        if (modelStore.localModel() != null) {
-            toast(getString(R.string.modelshare_downloaded))
-            return
-        }
-        dialogBinding.modelShareStatus.setText(R.string.modelshare_checking)
-        executor.execute {
-            val found = shareClient.firstReady()
-            mainHandler.post {
-                if (settingsBinding !== dialogBinding) return@post
-                if (found == null) {
-                    dialogBinding.modelShareStatus.setText(R.string.modelshare_not_found)
-                } else {
-                    modelStore.setLinked(found)
-                    dialogBinding.modelShareStatus.text = getString(
-                        R.string.modelshare_found,
-                        found.appLabel,
-                        found.sizeText
-                    )
-                }
-            }
-        }
-    }
-
-    private fun downloadSharedModel(dialogBinding: DialogSettingsBinding) {
-        if (busy) return
-        if (modelStore.localModel() != null) {
-            toast(getString(R.string.modelshare_downloaded))
-            return
-        }
-        busy = true
-        modelDownloader?.cancel()
-        val downloader = SharedModelDownloader(modelStore)
-        modelDownloader = downloader
-        dialogBinding.modelShareStatus.text = getString(R.string.modelshare_downloading, 0)
-
-        executor.execute {
-            downloader.download(
-                SharedModelDownloader.DEFAULT_MODEL_URL,
-                SharedModelDownloader.DEFAULT_MODEL_NAME
-            ) { event ->
-                when (event) {
-                    is SharedModelDownloader.Event.Started -> mainHandler.post {
-                        if (settingsBinding === dialogBinding) {
-                            dialogBinding.modelShareStatus.text = getString(
-                                R.string.modelshare_downloading,
-                                0
-                            )
-                        }
-                    }
-
-                    is SharedModelDownloader.Event.Progress -> {
-                        val percent = if (event.totalBytes > 0L) {
-                            ((event.downloaded * 100L) / event.totalBytes).toInt().coerceIn(0, 100)
-                        } else {
-                            -1
-                        }
-                        mainHandler.post {
-                            if (settingsBinding === dialogBinding) {
-                                dialogBinding.modelShareStatus.text = if (percent >= 0) {
-                                    getString(R.string.modelshare_downloading, percent)
-                                } else {
-                                    getString(
-                                        R.string.modelshare_downloading,
-                                        0
-                                    ) + " " + ModelShareSize.text(event.downloaded)
-                                }
-                            }
-                        }
-                    }
-
-                    is SharedModelDownloader.Event.Done -> mainHandler.post {
-                        busy = false
-                        modelDownloader = null
-                        toast(getString(R.string.modelshare_downloaded))
-                        if (settingsBinding === dialogBinding) {
-                            refreshModelShareStatus(dialogBinding)
-                        }
-                    }
-
-                    is SharedModelDownloader.Event.Failed -> mainHandler.post {
-                        busy = false
-                        modelDownloader = null
-                        if (settingsBinding === dialogBinding) {
-                            dialogBinding.modelShareStatus.text = getString(
-                                R.string.modelshare_failed,
-                                event.message
-                            )
-                        }
-                        showAlert(getString(R.string.modelshare_failed, event.message))
-                    }
-                }
-            }
-        }
-    }
-
-    private fun importSharedModel(uri: Uri) {
-        val dialogBinding = settingsBinding
-        dialogBinding?.modelShareStatus?.setText(R.string.modelshare_checking)
-        busy = true
-        executor.execute {
-            val name = displayNameOf(uri) ?: SharedModelStore.DEFAULT_NAME
-            val outcome = runCatching {
-                contentResolver.openInputStream(uri)?.use { input ->
-                    modelStore.importStream(input, name)
-                } ?: throw IllegalStateException("파일을 열지 못했습니다")
-            }
-            mainHandler.post {
-                busy = false
-                val error = outcome.exceptionOrNull()
-                if (error != null) {
-                    val message = getString(R.string.modelshare_failed, error.message ?: "")
-                    dialogBinding?.modelShareStatus?.text = message
-                    showAlert(message)
-                } else {
-                    toast(getString(R.string.modelshare_downloaded))
-                    dialogBinding?.let { refreshModelShareStatus(it) }
-                }
-            }
-        }
-    }
-
-    private fun displayNameOf(uri: Uri): String? = try {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index >= 0) cursor.getString(index) else null
-                } else {
-                    null
-                }
-            }
-    } catch (e: Exception) {
-        null
     }
 
     // ---------------------------------------------------------------- 설정: 업데이트
@@ -1020,7 +812,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         return false
     }
 
-    private fun launchInstall(file: java.io.File) {
+    private fun launchInstall(file: File) {
         if (!updateClient.canInstallPackages()) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.update_need_permission)
@@ -1035,7 +827,6 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         runCatching { startActivity(updateClient.installIntent(file)) }
             .onFailure { toast(getString(R.string.update_failed, it.message ?: "")) }
     }
-
 
     // ---------------------------------------------------------------- 생명주기
 
@@ -1053,11 +844,14 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
-        modelDownloader?.cancel()
-        modelDownloader = null
+        downloadExecutor.shutdownNow()
         executor.shutdownNow()
         ocrEngine?.close()
         ocrEngine = null
+        stylizer?.close()
+        stylizer = null
+        runCatching { inpainter.close() }
+        runCatching { portraitEnhancer.close() }
     }
 
     // ---------------------------------------------------------------- MaskOverlayView.Listener

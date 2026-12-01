@@ -31,6 +31,21 @@
         <item name="android:focusable">true</item>
     </style>
 
+    <!-- 저장 버튼 전용: 다른 보조 버튼보다 크고 밝게, 글자도 굵게. -->
+    <style name="SaveButton">
+        <item name="android:background">@drawable/bg_save</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:paddingTop">11dp</item>
+        <item name="android:paddingBottom">11dp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:gravity">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
     <style name="PrimaryButton">
         <item name="android:background">@drawable/bg_apply</item>
         <item name="android:paddingTop">14dp</item>

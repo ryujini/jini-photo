@@ -1,170 +1,112 @@
 # 📸 지니포토 (jini-photo)
 
-사진 한 장을 고르고, 네 가지 AI 편집을 바로 해 보는 안드로이드 사진 편집 앱입니다.
-캐리커처 · 인물 보정 · AI 지우개는 Google Gemini 이미지 모델을 쓰고,
-글자 추출(OCR)은 휴대폰 안에서만 도는 ML Kit 으로 처리합니다.
+사진 한 장을 고르고, 폰 안에서만 도는 AI 로 네 가지 편집을 해 보는 안드로이드 사진 편집 앱입니다.
+**인터넷도, API 키도, 요금도 필요 없습니다.** (고화질 지우개 모델만 와이파이에서 한 번 내려받습니다.)
 
 - 패키지: `com.ryujini.jiniphoto`
-- 버전: `1.0.0` (versionCode 1)
+- 버전: `1.1.1` (versionCode 3)
 - 지원: Android 8.0(API 26) 이상, targetSdk 34
 - 언어: 한국어 UI
 
+## v1.1.1 에서 달라진 점
+
+1. **Google Gemini 를 걷어냈습니다.** 설정의 Gemini 모드·API 키·모델 선택 UI 와 `GeminiClient` 호출을 모두 없애고,
+   **온디바이스 사진 처리 단일 모드**로 정리했습니다. 사진 편집에 쓰이지 않던 1.6GB 텍스트 모델(Gemma/Qwen)
+   다운로드·공유 UI(`SharedModelDownloader`, `ModelShare`)도 함께 지워 APK 와 앱 구조가 가벼워졌습니다.
+2. **저장하지 않고 탭을 옮기면 원본으로 돌아갑니다.** 한 탭에서 편집한 뒤 💾 저장을 누르지 않고 다른 모드 탭을
+   누르면, 저장하지 않은 변경을 버리고 원본으로 자동 복원합니다. 저장을 마친 사진은 그대로 남습니다.
+   저장 버튼은 가로 스크롤 밖에 고정해 늘 보이게 하고, 저장할 편집이 있으면 색을 꽉 채워 강조합니다.
+3. **캐리커처 = 무료 온디바이스 만화 AI (AnimeGANv2 TFLite).** 모델 파일을 APK `assets/models/` 에 넣고
+   TensorFlow Lite 로 직접 추론합니다.
+4. **인물 보정 = Google ML Kit.** 인물·배경 분리(segmentation-selfie) + 얼굴 윤곽(face-detection) +
+   포즈 관절(pose-detection)로 배경 아웃포커싱·피부 잡티·5~8% 슬림 보정을 합니다.
+5. **물체 지우개 = APK 내장 MI-GAN + 와이파이에서 내려받는 LaMa.** 설치 직후에는 내장 MI-GAN 으로 바로 지우고,
+   LaMa(고화질)를 다 받으면 자동으로 LaMa 로 바뀝니다.
+
 ## 기능
 
-### 1. 🎨 캐리커처
-고른 사진을 손그림 캐리커처로 바꿉니다. 얼굴 특징은 살짝 과장하되
-사람을 알아볼 수 있게, 원본의 구도와 배경은 그대로 유지하도록 프롬프트를 넣었습니다.
+### 1. 🎨 캐리커처 — AnimeGANv2 (Hayao)
+- 사진을 256×256 으로 맞춰 만화로 그리고, 원래 크기로 늘려 돌려줍니다(원본 결 15% 섞음).
+- 모델: `assets/models/animeganv2_hayao_256.tflite` (4.2MB, fp16)
+  - 원본 모델: [TachibanaYoshino/AnimeGANv2](https://github.com/TachibanaYoshino/AnimeGANv2) (Hayao 가중치)
+  - 변환본: [PINTO_model_zoo 050_AnimeGANv2](https://github.com/PINTO0309/PINTO_model_zoo/tree/main/050_AnimeGANv2) float16
+  - 입출력: `[1,256,256,3]` float32 (−1~1) → `[1,256,256,3]` tanh
+- 라이선스: AnimeGANv2 원 저장소의 비상업적 사용 조건을 따릅니다(**개인·비상업용**).
 
-### 2. ✨ 인물 보정
-피부결과 모공을 살린 자연스러운 리터칭을 요청합니다. 이목구비·헤어·옷·배경은
-건드리지 않고, 플라스틱처럼 뭉개진 피부가 나오지 않도록 지시합니다.
-인물 사진에서 안전 필터가 과하게 막지 않도록 `BLOCK_ONLY_HIGH` 로 요청합니다.
+### 2. ✨ 인물 보정 — ML Kit 인물 분리 + 얼굴 + 포즈
+- `com.google.mlkit:segmentation-selfie` — 인물/배경 확률 마스크로 **배경만 아웃포커싱**(인물은 선명하게 유지)
+- `com.google.mlkit:face-detection` — 얼굴 윤곽·눈·눈썹·입 윤곽을 찾아 **얼굴 안쪽 피부만** 매끈하게,
+  눈·입·눈썹은 그대로 보존. 피부는 아주 조금 밝고 화사하게.
+- `com.google.mlkit:pose-detection` — 어깨·팔·골반·허벅지 관절 좌표로 **5~8%만 슬림 워핑**
+  (`SlimWarp`: 역방향 매핑이라 구멍·겹침이 없습니다)
+- 모두 폰 안에서 도는 번들 모델이라 사진이 밖으로 나가지 않습니다.
 
-### 3. 🪄 AI 지우개
-사진 위를 손가락으로 문지르면 지울 자리가 마젠타색으로 표시됩니다.
-
-- 붓 굵기 슬라이더
-- 한 획 취소 / 전체 지우기
-- ‘표시한 부분 지우기’를 누르면, 표시가 구워진 사본과
-  “마젠타로 칠한 부분을 지우고 배경을 자연스럽게 채워 달라”는 프롬프트를 함께 보냅니다.
-  선택 영역의 위치(%)도 프롬프트에 들어갑니다.
+### 3. 🪄 AI 지우개 — MI-GAN (내장) → LaMa (내려받기)
+- 사진 위를 손가락으로 문질러 지울 곳을 표시하고 **‘표시한 부분 지우기’**를 누릅니다(붓 굵기·한 획 취소·전체 지우기).
+- 모델은 512×512 한 장만 보므로, 지울 곳 주변을 넉넉히 담은 **정사각형 창**을 잘라 넣고 결과를 원래 자리에
+  페더링해 붙입니다(`InpaintCrop` · `InpaintBlend`).
+- 기본 모델: `assets/models/migan_512_places2.tflite` (15.6MB, fp16, **MIT**)
+  - [Picsart-AI-Research/MI-GAN](https://github.com/Picsart-AI-Research/MI-GAN) (ICCV 2023)
+  - 변환본: [litert-community/MI-GAN-512-Places2-LiteRT](https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT)
+  - 입력 `[1,4,512,512]` = concat(mask−0.5, rgb·mask), 출력 `[1,3,512,512]` (−1~1)
+- 고화질 모델: **LaMa (Big-LaMa 512, fp16 · Apache-2.0)**
+  - 배포본: [Xalcker/perspectia-models](https://huggingface.co/Xalcker/perspectia-models) `tflite/lama_big_dft_512_fp16.zip`
+    (zip 95,116,821 B · 안의 `.tflite` 103,629,376 B · SHA-256 `c583378a…b394a81f`)
+  - **와이파이일 때만**, 사용자를 방해하지 않고 백그라운드로 내려받습니다. 모바일 데이터로는 받지 않습니다.
+  - `.part` 에 받고 → 압축을 풀어 → 크기와 SHA-256 을 확인한 뒤에만 진짜 모델 이름으로 바꿉니다.
+    (중간에 꺼져도 반쯤 받은 파일이 모델로 쓰이지 않습니다. 다음에 이어받습니다.)
+  - 다 받으면 지우개가 자동으로 LaMa 로 바뀌고, 파일이 깨졌거나 메모리가 모자라면 조용히 내장 MI-GAN 으로 돌아갑니다.
 
 ### 4. 📝 글자 추출 (OCR)
-- **전체 인식**: 사진 전체의 글자를 읽습니다.
-- **영역 지정**: 사진 위를 끌어 사각형을 만든 뒤 그 부분만 읽습니다.
-- 결과는 대화상자에 보여 주고 **복사** 버튼으로 클립보드에 담습니다.
-
-ML Kit 한국어 인식기(`text-recognition-korean`)와 기본 라틴 인식기(`text-recognition`)를
-함께 돌려 줄 단위로 합칩니다. 인터넷도 API 키도 필요 없습니다.
+- **전체 인식** / **영역 지정** 후 인식, 결과 복사.
+- ML Kit 한국어(`text-recognition-korean`) + 라틴(`text-recognition`) 인식기를 함께 돌려 줄 단위로 합칩니다.
 
 ### 공통
-- **원본 비교**: 버튼을 누르고 있는 동안 원본이 보입니다.
-- **되돌리기**: 최근 4단계까지 되돌립니다.
-- **갤러리에 저장**: `Pictures/지니포토` 앨범(MediaStore)에 JPEG 로 저장합니다.
-  Android 9 이하에서는 저장 권한을 요청합니다.
-- **공유**: `FileProvider` + `ACTION_SEND` 로 다른 앱에 사진을 넘깁니다.
-- **설정**: Gemini API 키와 이미지 모델을 앱 안에서 바꿀 수 있습니다.
+- **원본 비교**: 버튼을 누르고 있는 동안 갤러리 원본이 보입니다.
+- **되돌리기**: 최근 4단계.
+- **저장하지 않은 편집**: 다른 탭으로 옮기면 자동으로 버립니다(2번 항목).
+- **갤러리에 저장**: `Pictures/지니포토` 앨범(MediaStore)에 JPEG 저장, Android 9 이하에서는 저장 권한 요청.
+- **공유**: `FileProvider` + `ACTION_SEND`.
+- **설정**: 고화질 지우개 모델 상태·내려받기·삭제, 앱 업데이트 확인.
+- **인앱 업데이트**: GitHub 릴리스의 APK 를 내려받아 설치 화면을 엽니다.
 
-## Gemini 이미지 모델
+## 폰 안의 AI 모델 (요약)
 
-2026-12 기준 [공식 문서](https://ai.google.dev/gemini-api/docs/image-generation)의
-Nano Banana 계열 모델을 `generateContent` 의 `responseModalities: ["TEXT", "IMAGE"]` 로 호출합니다.
-
-| 모델 | 설명 |
-| --- | --- |
-| `gemini-nano-banana-2.1` | 기본값. 문서가 권장하는 이미지 생성·편집 모델 |
-| `gemini-3.1-flash-image` | Nano Banana 2 (이전 세대 주력) |
-| `gemini-2.5-flash-image` | Nano Banana (레거시) |
-
-선택한 모델이 404 이거나 “모델이 이 기능을 지원하지 않는다”는 400 응답이면
-다음 모델로 자동 재시도합니다. 키 오류(401/403), 할당량(429), 서버 오류(5xx)는
-모델을 바꿔도 같으므로 재시도하지 않고 안내만 합니다.
-
-요청은 다음 모양입니다.
-
-```json
-POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent
-x-goog-api-key: <API 키>
-
-{
-  "contents": [{ "role": "user", "parts": [
-    { "text": "<프롬프트>" },
-    { "inline_data": { "mime_type": "image/jpeg", "data": "<base64>" } }
-  ]}],
-  "generationConfig": { "responseModalities": ["TEXT", "IMAGE"], "candidateCount": 1 }
-}
-```
-
-## API 키 넣는 방법
-
-키는 저장소에 절대 들어가지 않습니다. 두 가지 방법이 있습니다.
-
-1. **앱 안에서**: 오른쪽 위 ⚙ → Gemini API 키에 붙여 넣고 저장.
-   키는 기기의 `SharedPreferences` 에만 남습니다.
-2. **빌드할 때**: 환경 변수로 심습니다.
-
-   ```bash
-   GEMINI_API_KEY=AIza... ./gradlew :app:assembleDebug
-   ```
-
-앱에 저장한 키가 있으면 그 키가 우선하고, 없으면 빌드에 심은 키를 씁니다.
-글자 추출은 키 없이 동작합니다.
+| 쓰임 | 파일 / 구성 | 크기 | 라이선스 |
+| --- | --- | --- | --- |
+| 캐리커처 | `assets/models/animeganv2_hayao_256.tflite` | 4.2MB | AnimeGANv2 (비상업) |
+| 지우개(기본) | `assets/models/migan_512_places2.tflite` | 15.6MB | MIT |
+| 인물 보정 | ML Kit segmentation-selfie · face-detection · pose-detection | (의존성에 포함) | Google ML Kit |
+| 글자 추출 | ML Kit text-recognition(-korean) | (의존성에 포함) | Google ML Kit |
+| 지우개(고화질) | LaMa 512 fp16, 첫 와이파이에서 내려받음 | 103.6MB | Apache-2.0 |
 
 ## 빌드
 
 ```bash
-export JAVA_HOME=/workspace/.toolchain/jdk
-export ANDROID_HOME=/workspace/.toolchain/sdk
-export GRADLE_USER_HOME=/workspace/.gradle-home
-export GRADLE_OPTS="-Xmx2g -XX:MaxMetaspaceSize=512m -XX:ActiveProcessorCount=1 -XX:+UseSerialGC -Xss256k -Duser.home=/workspace"
-
-/workspace/.toolchain/gradle-8.7/bin/gradle :app:testDebugUnitTest --no-daemon --no-build-cache
-/workspace/.toolchain/gradle-8.7/bin/gradle :app:assembleDebug --no-daemon --no-build-cache
+GEMINI 없음 · 키 설정 필요 없음
+./gradlew :app:testDebugUnitTest     # 단위 + Robolectric 테스트
+./gradlew assembleRelease            # 고정 서명 키가 있으면 그 키로 서명
 ```
 
-- JDK 17, Gradle 8.7, Android Gradle Plugin 8.5.2, Kotlin 1.9.24
-- `local.properties` 의 `sdk.dir` 는 저장소에 올리지 않습니다(`.gitignore`).
-- 이 작업 환경은 프로세스/스레드 수 제한이 있어 `gradle.properties` 에서
-  Kotlin 컴파일을 in-process 로 돌리고 워커를 1개로 줄였습니다.
-  `-Duser.home` 은 디버그 키스토어(`~/.android/debug.keystore`)를 찾기 위한 것입니다.
-
-APK: `app/build/outputs/apk/debug/app-debug.apk` (약 47MB, ML Kit 한국어 모델 포함)
-
-## release 서명
-
-`app/build.gradle.kts` 는 다음 환경 변수가 모두 준비되면 **고정 release 키**로 서명합니다.
-같은 키로 계속 서명하면 새 버전을 지우지 않고 덮어 설치할 수 있습니다.
-
-| 환경 변수 | 뜻 |
-| --- | --- |
-| `SIGNING_KEY_FILE` | 키스토어 파일 경로 |
-| `SIGNING_KEYSTORE_B64` | 키스토어를 base64 로 담은 값(파일 경로 대신 사용) |
-| `SIGNING_STORE_PASS` | 키스토어 비밀번호 |
-| `SIGNING_ALIAS` (또는 `SIGNING_KEY_ALIAS`) | 키 별칭 |
-| `SIGNING_KEY_PASS` | 키 비밀번호 |
-
-준비되지 않으면 debug 키로 서명합니다.
-GitHub Actions 로 빌드하려면 `artifacts/build.yml.proposed` 를
-`.github/workflows/build.yml` 로 붙여 넣고 secret 을 등록하세요.
-
-## 구조
-
-```
-app/src/main/java/com/ryujini/jiniphoto/
-├── MainActivity.kt            화면·흐름·권한·대화상자
-├── ai/PromptTemplates.kt      기능별 프롬프트(순수 Kotlin)
-├── data/ApiKeyStore.kt        키·모델 저장(SharedPreferences)
-├── data/ApiKeyResolver.kt     앱 키 → 빌드 키 대체 규칙(순수 Kotlin)
-├── image/BitmapLoader.kt      EXIF 회전, 축소, 자르기
-├── image/ImageSaver.kt        MediaStore 저장, FileProvider 공유
-├── image/Scaling.kt           크기 계산(순수 Kotlin)
-├── mask/MaskOverlayView.kt    손가락 브러시·영역 선택 overlay
-├── mask/MaskCompositor.kt     마스크를 사본에 굽기
-├── mask/MaskGeometry.kt       화면↔사진 좌표 변환(순수 Kotlin)
-├── net/GeminiRequestBuilder.kt  요청 JSON 생성(순수 Kotlin)
-├── net/GeminiResponseParser.kt  응답 이미지 파싱(순수 Kotlin)
-├── net/GeminiModels.kt          모델 목록·자동 재시도(순수 Kotlin)
-├── net/GeminiErrors.kt          오류 분류(순수 Kotlin)
-├── net/GeminiImageClient.kt     HTTP 호출
-└── ocr/TextOcr.kt, OcrTextMerger.kt  ML Kit 글자 인식·결과 합치기
-```
+CI(GitHub Actions `Build APK`)는 `app/build.gradle.kts` 의 `versionName` 을 읽어 `v{버전}` 릴리스에 APK 를 붙입니다.
 
 ## 테스트
 
-`app/src/test/java/...` 에 JVM 단위 테스트 55개가 있습니다.
+- `EditSessionTest` — 저장/탭 이동 시 원본 복원 규칙
+- `MainActivityModeSwitchTest` (Robolectric) — 실제 화면에서 탭 전환 복원, 저장 후 유지, 저장 버튼 고정·강조
+- `ModelAssetsTest` — APK 에 들어간 `.tflite` 가 내려받은 그대로인지(크기·SHA-256) + 입출력 텐서 모양
+- `InpaintCropTest` — 지우개 창 잡기·마스크 옮기기·채운 그림 붙이기(페더링)
+- `ModelInstallerTest` — `.part` 내려받기 → 검증 → 이름 바꾸기, 실패 시 폐기, 모델 선택/폴백, 자동 다운로드 규칙
+- `SlimWarpTest` — 허리 폭이 5~8% 줄고 머리·발은 그대로, 구멍 없음
+- `SkinMaskTest` — 얼굴 피부만 고르고 눈·입·눈썹은 제외
+- `PortraitPipelineTest` — 배경 아웃포커싱·피부 잡티·슬림이 함께 적용
+- `StyleNetTest` — 캐리커처 모델 입출력 변환
+- `OnDeviceEngineTest` · `MaskGeometryTest` · `ImageAndOcrUtilTest` · `ReleasesTest` — 기존 계산·유틸
 
-- `GeminiRequestBuilderTest` — 요청 JSON 모양, 파트 순서, responseModalities, 안전 설정, 이스케이프
-- `GeminiResponseParserTest` — inlineData/inline_data, 글만 온 응답, API 오류, 안전 차단, 깨진 JSON
-- `MaskGeometryTest` — fitCenter 변환, 브러시 굵기, 자국 경계, 영역 최소 크기, 영역 자르기
-- `ApiKeyResolverTest` — 앱 키 우선, 빌드 키 대체, 공백 처리, 마스킹
-- `GeminiModelsTest` — 모델 순서·중복 제거, 404/400 재시도 판단
-- `GeminiErrorsTest` — 키/할당량/모델/차단/네트워크 분류
-- `PromptTemplatesTest` — 기능별 프롬프트 문구
+## 알려진 한계
 
-```bash
-./gradlew :app:testDebugUnitTest
-```
-
-## 라이선스
-
-GNU General Public License v3.0 (`LICENSE`)
+- 개발 환경에는 안드로이드 기기·에뮬레이터가 없어 **실기기 실행은 사용자가 확인**해야 합니다.
+  모델 파일 자체는 호스트에서 `ai_edge_litert` 로 실제 추론까지 확인했습니다(AnimeGANv2 256×256 → 만화 결과,
+  MI-GAN 512 마스크 채우기, LaMa 512 fp16 채우기).
+- LaMa 는 103MB 모델이라 폰에서 첫 추론이 느립니다(수 초~수십 초). 그동안 화면에 진행 표시가 나옵니다.
+- 인물 보정은 ML Kit 이 얼굴·포즈를 못 찾으면 그 단계만 건너뜁니다.
