@@ -19,7 +19,8 @@ interface HttpFetcher {
 /** 실제 HTTP 내려받기. 와이파이에서 조용히 받는 데 씁니다. */
 class UrlConnectionFetcher(
     private val connectTimeoutMs: Int = 20_000,
-    private val readTimeoutMs: Int = 30_000
+    private val readTimeoutMs: Int = 30_000,
+    private val userAgent: String = "jini-photo (Android)"
 ) : HttpFetcher {
 
     override fun download(
@@ -78,7 +79,7 @@ class UrlConnectionFetcher(
         connection.connectTimeout = connectTimeoutMs
         connection.readTimeout = readTimeoutMs
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "jini-photo/1.1.1 (Android)")
+        connection.setRequestProperty("User-Agent", userAgent)
         if (from > 0) connection.setRequestProperty("Range", "bytes=$from-")
         return connection
     }

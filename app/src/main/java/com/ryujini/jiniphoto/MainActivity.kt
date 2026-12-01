@@ -41,7 +41,12 @@ import com.ryujini.jiniphoto.mask.MaskOverlayView
 import com.ryujini.jiniphoto.ocr.TextOcr
 import com.ryujini.jiniphoto.retouch.MlKitPortraitEnhancer
 import com.ryujini.jiniphoto.update.Releases
+import com.ryujini.jiniphoto.update.UpdateApkFiles
 import com.ryujini.jiniphoto.update.UpdateClient
+import com.ryujini.jiniphoto.update.UpdateDownloadService
+import com.ryujini.jiniphoto.update.UpdateDownloadUi
+import com.ryujini.jiniphoto.update.UpdateNotifications
+import com.ryujini.jiniphoto.update.UpdatePrefs
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -60,6 +65,24 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     private var settingsBinding: DialogSettingsBinding? = null
     private var pendingUpdate: Releases.Info? = null
+
+    /** 시작할 때 조용한 업데이트 확인을 한 번만 합니다. */
+    private var autoUpdateChecked = false
+
+    /** 이번에 이미 물어본 버전('나중에'를 눌러도 다시 묻지 않음). */
+    private val promptedUpdates = mutableSetOf<String>()
+
+    /** Android 13+ 알림 권한을 물어본 뒤 이어서 할 일. */
+    private var afterNotificationAnswer: (() -> Unit)? = null
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+            val action = afterNotificationAnswer
+            afterNotificationAnswer = null
+            action?.invoke()
+        }
+
+    private val updateStateListener: (UpdateDownloadUi.State) -> Unit = { state -> onUpdateState(state) }
 
     private val executor = Executors.newSingleThreadExecutor()
     private val downloadExecutor = Executors.newSingleThreadExecutor()
@@ -108,6 +131,21 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         setupBrush()
         updateUiForMode()
         startLamaAutoDownload()
+
+        UpdateNotifications.ensureChannels(this)
+        startAutoUpdateCheck()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        UpdateDownloadUi.appVisible = true
+        UpdateDownloadUi.addListener(updateStateListener)
+    }
+
+    override fun onStop() {
+        UpdateDownloadUi.appVisible = false
+        UpdateDownloadUi.removeListener(updateStateListener)
+        super.onStop()
     }
 
     // ---------------------------------------------------------------- UI 설정
@@ -751,64 +789,166 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         dialog.show()
     }
 
-    // ---------------------------------------------------------------- 설정: 업데이트
+    // ---------------------------------------------------------------- 업데이트
 
-    private fun checkForUpdate(dialogBinding: DialogSettingsBinding) {
-        dialogBinding.updateStatus.setText(R.string.update_idle)
-        dialogBinding.btnInstallUpdate.visibility = View.GONE
+    /** 앱을 열 때 조용한 확인. 새 버전이 있으면 와이파이에서 미리 받아 둡니다. */
+    private fun startAutoUpdateCheck() {
+        if (autoUpdateChecked) return
+        autoUpdateChecked = true
+        // Robolectric 단위 테스트에서는 실제 GitHub 에 접속하지 않습니다.
+        if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
         executor.execute {
             val check = updateClient.check(BuildConfig.VERSION_NAME)
-            mainHandler.post {
-                pendingUpdate = check.info?.takeIf { check.newer }
+            val info = check.info?.takeIf { check.newer } ?: return@execute
+            mainHandler.post { onUpdateFound(info) }
+        }
+    }
+
+    private fun onUpdateFound(info: Releases.Info) {
+        if (isFinishing) return
+        val known = pendingUpdate
+        if (known == null || Releases.compare(info.version, known.version) > 0) pendingUpdate = info
+        if (UpdatePrefs.dismissedVersion(this) == info.version) return
+
+        // 이미 다 받아 둔 파일이 있으면 바로 물어봅니다.
+        val ready = updateClient.cachedApk(info)
+        if (ready != null) {
+            promptUpdateReady(info, ready)
+            return
+        }
+        if (UpdateDownloadUi.state.isDownloading) return
+        // 모바일 데이터 요금이 나가지 않도록 와이파이(요금 없는 연결)일 때만 조용히 미리 받습니다.
+        if (!networkGate.isUnmetered()) return
+        startUpdateDownload(info, autoInstall = false)
+    }
+
+    /** 직접 시작한 내려받기. 끝나면 묻지 않고 바로 설치 화면을 엽니다. */
+    private fun startUpdateInstall(dialogBinding: DialogSettingsBinding) {
+        val info = pendingUpdate ?: return
+        val ready = updateClient.cachedApk(info)
+        if (ready != null) {
+            launchInstall(ready)
+            return
+        }
+        if (apkMissing(info)) return
+        withNotificationPermission {
+            if (startUpdateDownload(info, autoInstall = true)) {
                 if (settingsBinding === dialogBinding) {
-                    dialogBinding.updateStatus.text = Releases.statusText(
-                        check.info,
-                        BuildConfig.VERSION_NAME,
-                        check.error
-                    )
-                    dialogBinding.btnInstallUpdate.visibility =
-                        if (pendingUpdate != null) View.VISIBLE else View.GONE
+                    dialogBinding.updateStatus.text = getString(R.string.update_background_downloading, 0)
                 }
             }
         }
     }
 
-    private fun startUpdateInstall(dialogBinding: DialogSettingsBinding) {
-        val info = pendingUpdate ?: return
-        val cached = updateClient.cachedApk(info)
-        if (cached != null) {
-            launchInstall(cached)
+    private fun startUpdateDownload(info: Releases.Info, autoInstall: Boolean): Boolean {
+        val url = info.apkUrl
+        if (url.isNullOrBlank()) {
+            if (autoInstall) toast(getString(R.string.update_failed, "릴리스에 APK 파일이 없습니다"))
+            return false
+        }
+        val state = UpdateDownloadUi.state
+        if (state.isDownloading && state.version == info.version) return true
+        return runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                UpdateDownloadService.startIntent(this, url, info.version, info.apkSize, autoInstall)
+            )
+        }.isSuccess
+    }
+
+    private fun checkForUpdate(dialogBinding: DialogSettingsBinding) {
+        UpdatePrefs.clearDismissed(this)
+        dialogBinding.updateStatus.setText(R.string.update_idle)
+        dialogBinding.btnInstallUpdate.visibility = View.GONE
+        executor.execute {
+            val check = updateClient.check(BuildConfig.VERSION_NAME)
+            mainHandler.post {
+                val info = check.info?.takeIf { check.newer }
+                pendingUpdate = info
+                if (settingsBinding !== dialogBinding) return@post
+                val ready = info?.let { updateClient.cachedApk(it) }
+                dialogBinding.updateStatus.text = if (info != null && ready != null) {
+                    getString(R.string.update_ready_status, info.version)
+                } else {
+                    Releases.statusText(check.info, BuildConfig.VERSION_NAME, check.error)
+                }
+                dialogBinding.btnInstallUpdate.visibility = if (info != null) View.VISIBLE else View.GONE
+                dialogBinding.btnInstallUpdate.setText(
+                    if (ready != null) R.string.update_install_now else R.string.update_install
+                )
+            }
+        }
+    }
+
+    /** 내려받기 서비스가 알려 주는 진행 상태를 화면에 반영합니다. */
+    private fun onUpdateState(state: UpdateDownloadUi.State) {
+        val dialogBinding = settingsBinding
+        when (state.phase) {
+            UpdateDownloadUi.Phase.DOWNLOADING -> {
+                val info = pendingUpdate
+                if (dialogBinding != null && (info == null || info.version == state.version)) {
+                    dialogBinding.updateStatus.text = getString(
+                        R.string.update_background_downloading,
+                        state.percent.coerceAtLeast(0)
+                    )
+                }
+            }
+
+            UpdateDownloadUi.Phase.READY -> {
+                UpdateNotifications.cancel(this, UpdateNotifications.ID_READY)
+                val info = pendingUpdate?.takeIf { it.version == state.version }
+                val file = UpdateApkFiles.readyFile(cacheDir, state.version)
+                if (info != null && file != null) {
+                    if (state.autoInstall) {
+                        dialogBinding?.updateStatus?.text = info.name
+                        launchInstall(file)
+                    } else {
+                        promptUpdateReady(info, file)
+                    }
+                }
+                UpdateDownloadUi.idle()
+            }
+
+            UpdateDownloadUi.Phase.FAILED -> {
+                val message = getString(R.string.update_failed, state.message ?: "")
+                if (state.autoInstall) {
+                    dialogBinding?.updateStatus?.text = message
+                    showAlert(message)
+                }
+                UpdateDownloadUi.idle()
+            }
+
+            UpdateDownloadUi.Phase.IDLE -> Unit
+        }
+    }
+
+    /** "새 버전(vX.Y.Z)이 준비됐어요" — '나중에'를 누르면 이 버전은 다시 묻지 않습니다. */
+    private fun promptUpdateReady(info: Releases.Info, file: File) {
+        if (isFinishing || promptedUpdates.contains(info.version)) return
+        promptedUpdates.add(info.version)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_ready_title, info.version))
+            .setMessage(R.string.update_ready_message)
+            .setPositiveButton(R.string.update_now) { _, _ -> launchInstall(file) }
+            .setNegativeButton(R.string.update_later) { _, _ -> UpdatePrefs.dismiss(this, info.version) }
+            .show()
+    }
+
+    private fun withNotificationPermission(action: () -> Unit) {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            action()
             return
         }
-        if (apkMissing(info)) return
-        dialogBinding.updateStatus.text = getString(R.string.update_downloading, 0)
-        executor.execute {
-            val outcome = updateClient.download(info) { done, total ->
-                val percent = if (total > 0L) ((done * 100L) / total).toInt().coerceIn(0, 100) else -1
-                mainHandler.post {
-                    if (settingsBinding === dialogBinding) {
-                        dialogBinding.updateStatus.text = if (percent >= 0) {
-                            getString(R.string.update_downloading, percent)
-                        } else {
-                            getString(R.string.update_downloading, 0)
-                        }
-                    }
-                }
-            }
-            mainHandler.post {
-                when (outcome) {
-                    is UpdateClient.Download.Done -> {
-                        dialogBinding.updateStatus.text = info.name
-                        launchInstall(outcome.file)
-                    }
-
-                    is UpdateClient.Download.Failed -> {
-                        val message = getString(R.string.update_failed, outcome.message)
-                        dialogBinding.updateStatus.text = message
-                        showAlert(message)
-                    }
-                }
-            }
+        afterNotificationAnswer = action
+        val launched = runCatching {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }.isSuccess
+        if (!launched) {
+            afterNotificationAnswer = null
+            action()
         }
     }
 

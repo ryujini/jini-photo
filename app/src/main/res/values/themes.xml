@@ -18,6 +18,16 @@
         <item name="colorAccent">@color/accent</item>
     </style>
 
+    <!-- 업데이트 알림에서 설치 화면으로 넘어가는 동안만 쓰는 투명 화면 -->
+    <style name="Theme.JiniPhoto.Transparent" parent="Theme.JiniPhoto">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <style name="ChipButton">
         <item name="android:background">@drawable/bg_chip</item>
         <item name="android:paddingStart">14dp</item>

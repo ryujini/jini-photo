@@ -97,4 +97,27 @@
     <string name="update_open_settings">설정 열기</string>
     <string name="update_failed">%1$s</string>
     <string name="update_none">새 버전이 없어요.</string>
+
+    <!-- 인앱 업데이트 v1.1.2: 백그라운드 내려받기 · 시작할 때 미리 받기 -->
+    <string name="update_install_now">지금 설치</string>
+    <string name="update_background_downloading">새 버전을 백그라운드로 받는 중… %1$d%%</string>
+    <string name="update_ready_status">새 버전 v%1$s 를 다 받았어요. ‘지금 설치’를 누르면 바로 설치 화면이 열립니다.</string>
+    <string name="update_ready_title">새 버전(v%1$s)이 준비됐어요</string>
+    <string name="update_ready_message">받아 둔 파일로 바로 설치할 수 있어요. 지금 업데이트할까요?</string>
+    <string name="update_now">업데이트</string>
+    <string name="update_later">나중에</string>
+    <string name="update_file_missing">업데이트 파일을 찾지 못했어요. 설정의 ‘업데이트 확인’에서 다시 내려받아 주세요.</string>
+    <string name="update_open_failed">설치 화면을 열지 못했어요. 설정에서 다시 시도해 주세요.</string>
+
+    <string name="update_channel_progress">업데이트 내려받기</string>
+    <string name="update_channel_progress_desc">새 버전 APK 를 내려받는 동안 진행률을 보여 줍니다. 앱을 닫아도 계속 받습니다.</string>
+    <string name="update_channel_ready">업데이트 준비 완료</string>
+    <string name="update_channel_ready_desc">새 버전 설치 화면을 바로 엽니다.</string>
+    <string name="update_notif_progress_title">지니포토 v%1$s 내려받는 중</string>
+    <string name="update_notif_progress_text">%1$d%% 받았어요. 앱을 닫아도 계속 받습니다.</string>
+    <string name="update_notif_progress_prepare">내려받기 준비 중…</string>
+    <string name="update_notif_ready_title">지니포토 v%1$s 준비 완료</string>
+    <string name="update_notif_ready_text">눌러서 바로 설치하세요.</string>
+    <string name="update_notif_ready_action">지금 설치</string>
+    <string name="update_notif_failed_title">업데이트를 내려받지 못했어요</string>
 </resources>
