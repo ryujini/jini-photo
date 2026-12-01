@@ -6,6 +6,34 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- 설정의 인앱 업데이트: 릴리스 APK 를 내려받아 설치 화면을 엽니다. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!--
+      지니 앱끼리 Gemma 4 모델을 나눠 쓰는 권한.
+      protectionLevel="signature" 라서 같은 서명 키(jini-apps-release.p12)로 빌드된 앱만 읽을 수 있습니다.
+    -->
+    <permission
+        android:name="com.ryujini.permission.JINI_MODEL_SHARE"
+        android:label="지니 앱 모델 공유"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="com.ryujini.permission.JINI_MODEL_SHARE" />
+    <!-- 지니 AI 허브가 들고 있는 Gemma 모델도 같은 방식(서명 권한)으로 읽습니다. -->
+    <uses-permission android:name="com.ryujini.jiniai.permission.ACCESS_MODEL" />
+
+    <!-- Android 11+ 에서 다른 지니 앱의 모델 창구와 패키지 설치 화면을 찾을 수 있게 합니다. -->
+    <queries>
+        <provider android:authorities="com.ryujini.cleanshieldbrowser.modelshare" />
+        <provider android:authorities="com.ryujini.jinijanggi.modelshare" />
+        <provider android:authorities="com.ryujini.jakolivesubtitle.modelshare" />
+        <provider android:authorities="com.ryujini.jiniphoto.modelshare" />
+        <provider android:authorities="com.ryujini.jiniai.provider" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -37,6 +65,17 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!--
+          모델 공유 창구. 다른 지니 앱이 같은 서명 키일 때만 읽을 수 있고,
+          파일을 복사하지 않고 읽기 전용 파일 서술자로 넘깁니다.
+        -->
+        <provider
+            android:name=".modelshare.SharedModelProvider"
+            android:authorities="com.ryujini.jiniphoto.modelshare"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="com.ryujini.permission.JINI_MODEL_SHARE" />
     </application>
 
 </manifest>

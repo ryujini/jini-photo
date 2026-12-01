@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.view.MotionEvent
 import android.view.View
 import android.widget.ArrayAdapter
@@ -28,15 +29,26 @@ import com.ryujini.jiniphoto.data.ApiKeyStore
 import com.ryujini.jiniphoto.databinding.ActivityMainBinding
 import com.ryujini.jiniphoto.databinding.DialogOcrBinding
 import com.ryujini.jiniphoto.databinding.DialogSettingsBinding
+import com.ryujini.jiniphoto.engine.Engine
+import com.ryujini.jiniphoto.engine.EngineStore
+import com.ryujini.jiniphoto.engine.OnDeviceEditor
 import com.ryujini.jiniphoto.image.BitmapLoader
 import com.ryujini.jiniphoto.image.ImageSaver
+import com.ryujini.jiniphoto.mask.MaskBitmap
 import com.ryujini.jiniphoto.mask.MaskCompositor
 import com.ryujini.jiniphoto.mask.MaskGeometry
 import com.ryujini.jiniphoto.mask.MaskOverlayView
+import com.ryujini.jiniphoto.modelshare.ModelShareClient
+import com.ryujini.jiniphoto.modelshare.ModelShareContract
+import com.ryujini.jiniphoto.modelshare.ModelShareSize
+import com.ryujini.jiniphoto.modelshare.SharedModelDownloader
+import com.ryujini.jiniphoto.modelshare.SharedModelStore
 import com.ryujini.jiniphoto.net.GeminiErrors
 import com.ryujini.jiniphoto.net.GeminiImageClient
 import com.ryujini.jiniphoto.net.GeminiModels
 import com.ryujini.jiniphoto.ocr.TextOcr
+import com.ryujini.jiniphoto.update.Releases
+import com.ryujini.jiniphoto.update.UpdateClient
 import java.util.concurrent.Executors
 
 /** 앱의 네 가지 기능. */
@@ -46,6 +58,15 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var keyStore: ApiKeyStore
+    private lateinit var engineStore: EngineStore
+    private lateinit var modelStore: SharedModelStore
+    private lateinit var shareClient: ModelShareClient
+    private val updateClient by lazy { UpdateClient(this) }
+
+    /** 열려 있는 설정 창. 진행률·상태 글자를 여기에 바로 반영합니다. */
+    private var settingsBinding: DialogSettingsBinding? = null
+    private var pendingUpdate: Releases.Info? = null
+    private var modelDownloader: SharedModelDownloader? = null
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -79,12 +100,21 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             }
         }
 
+    /** 공유 모델 파일을 직접 고를 때(기기에 이미 받아 둔 .litertlm 등). */
+    private val importModel =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri != null) importSharedModel(uri)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         keyStore = ApiKeyStore(this)
+        engineStore = EngineStore(this)
+        modelStore = SharedModelStore(this)
+        shareClient = ModelShareClient(this)
         binding.maskView.listener = this
 
         setupClicks()
@@ -117,7 +147,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             binding.maskView.clearMask()
             refreshMaskTools()
         }
-        binding.btnApplyMask.setOnClickListener { runGemini(EditMode.ERASER) }
+        binding.btnApplyMask.setOnClickListener { runEdit(EditMode.ERASER) }
 
         binding.btnOcrAll.setOnClickListener { runOcrAll() }
         binding.btnOcrRegion.setOnClickListener { toggleRegionSelection() }
@@ -263,11 +293,93 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         updateUiForMode()
 
         when (selected) {
-            EditMode.CARICATURE -> runGemini(EditMode.CARICATURE)
-            EditMode.RETOUCH -> runGemini(EditMode.RETOUCH)
+            EditMode.CARICATURE -> runEdit(EditMode.CARICATURE)
+            EditMode.RETOUCH -> runEdit(EditMode.RETOUCH)
             EditMode.ERASER -> Unit
             EditMode.OCR -> Unit
             EditMode.NONE -> Unit
+        }
+    }
+
+    /** 설정에서 고른 처리 방식으로 보냅니다: 폰 안(기본) 또는 Gemini. */
+    private fun runEdit(target: EditMode) {
+        if (engineStore.engine == Engine.GEMINI) {
+            runGemini(target)
+        } else {
+            runOnDevice(target)
+        }
+    }
+
+    /**
+     * 온디바이스 처리. 인터넷도 API 키도 쓰지 않고 폰 안에서만 계산합니다.
+     * 결과는 원본과 같은 크기의 사진으로 돌아옵니다.
+     */
+    private fun runOnDevice(target: EditMode) {
+        val source = currentImage ?: return
+        if (busy) return
+
+        val workingText = when (target) {
+            EditMode.CARICATURE -> getString(R.string.working_on_device_caricature)
+            EditMode.RETOUCH -> getString(R.string.working_on_device_retouch)
+            EditMode.ERASER -> getString(R.string.working_on_device_eraser)
+            else -> return
+        }
+
+        var mask: BooleanArray? = null
+        if (target == EditMode.ERASER) {
+            if (!binding.maskView.hasMask()) {
+                toast(getString(R.string.error_no_mask))
+                return
+            }
+            if (binding.maskView.width <= 0 || binding.maskView.height <= 0) {
+                toast(getString(R.string.error_no_mask))
+                return
+            }
+            val fit = MaskGeometry.fitCenter(
+                binding.maskView.width,
+                binding.maskView.height,
+                source.width,
+                source.height
+            )
+            val raw = MaskBitmap.binaryMask(
+                source.width,
+                source.height,
+                binding.maskView.strokes.toList(),
+                fit
+            )
+            val grown = MaskBitmap.dilate(raw, source.width, source.height, 1)
+            if (grown.none { it }) {
+                toast(getString(R.string.error_no_mask))
+                return
+            }
+            mask = grown
+        }
+
+        busy = true
+        showProgress(workingText)
+        val eraseMask = mask
+        executor.execute {
+            val result = try {
+                when (target) {
+                    EditMode.CARICATURE -> OnDeviceEditor.caricature(source)
+                    EditMode.RETOUCH -> OnDeviceEditor.retouch(source)
+                    EditMode.ERASER -> eraseMask?.let { OnDeviceEditor.erase(source, it) }
+                    else -> null
+                }
+            } catch (e: OutOfMemoryError) {
+                null
+            } catch (e: Exception) {
+                null
+            }
+            mainHandler.post {
+                busy = false
+                hideProgress()
+                if (result == null) {
+                    showAlert(getString(R.string.error_generic, "폰 안에서 처리하지 못했습니다"))
+                } else {
+                    applyEditedImage(result)
+                }
+            }
         }
     }
 
@@ -586,6 +698,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     private fun showSettingsDialog() {
         val dialogBinding = DialogSettingsBinding.inflate(layoutInflater)
+        settingsBinding = dialogBinding
+
         val buildKey = BuildConfig.GEMINI_API_KEY
         val savedKey = keyStore.savedKey
         val effective = ApiKeyResolver.resolve(savedKey, buildKey)
@@ -613,9 +727,30 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         val currentIndex = models.indexOf(keyStore.model).let { if (it >= 0) it else 0 }
         dialogBinding.modelSpinner.setSelection(currentIndex)
 
+        refreshEngineCards(dialogBinding)
+        refreshModelShareStatus(dialogBinding)
+
+        dialogBinding.engineOnDevice.setOnClickListener {
+            engineStore.engine = Engine.ON_DEVICE
+            refreshEngineCards(dialogBinding)
+            toast(getString(R.string.notice_on_device))
+        }
+        dialogBinding.engineGemini.setOnClickListener {
+            engineStore.engine = Engine.GEMINI
+            refreshEngineCards(dialogBinding)
+        }
+        dialogBinding.btnModelFind.setOnClickListener { findSharedModel(dialogBinding) }
+        dialogBinding.btnModelDownload.setOnClickListener { downloadSharedModel(dialogBinding) }
+        dialogBinding.btnModelImport.setOnClickListener { importModel.launch(arrayOf("*/*")) }
+        dialogBinding.btnCheckUpdate.setOnClickListener { checkForUpdate(dialogBinding) }
+        dialogBinding.btnInstallUpdate.setOnClickListener { startUpdateInstall(dialogBinding) }
+
         val dialog = AlertDialog.Builder(this)
             .setView(dialogBinding.root)
             .create()
+        dialog.setOnDismissListener {
+            if (settingsBinding === dialogBinding) settingsBinding = null
+        }
 
         dialogBinding.btnSaveKey.setOnClickListener {
             val typed = dialogBinding.keyInput.text.toString().trim()
@@ -644,6 +779,264 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         dialog.show()
     }
 
+    // ---------------------------------------------------------------- 설정: 처리 방식
+
+    private fun refreshEngineCards(dialogBinding: DialogSettingsBinding) {
+        val onDevice = engineStore.engine == Engine.ON_DEVICE
+        dialogBinding.engineOnDevice.setBackgroundResource(
+            if (onDevice) R.drawable.bg_mode_selected else R.drawable.bg_mode
+        )
+        dialogBinding.engineGemini.setBackgroundResource(
+            if (onDevice) R.drawable.bg_mode else R.drawable.bg_mode_selected
+        )
+        // Gemini 를 고르지 않았으면 키·모델 칸은 흐리게 둡니다.
+        dialogBinding.geminiSection.alpha = if (onDevice) 0.55f else 1f
+    }
+
+    // ---------------------------------------------------------------- 설정: 공유 모델
+
+    private fun refreshModelShareStatus(dialogBinding: DialogSettingsBinding) {
+        dialogBinding.modelShareStatus.setText(R.string.modelshare_checking)
+        executor.execute {
+            val model = modelStore.activeModel()
+            val text = when {
+                model == null -> getString(R.string.modelshare_none)
+                model.authority == ModelShareContract.LOCAL_AUTHORITY ->
+                    getString(R.string.modelshare_local, ModelShareSize.text(model.sizeBytes))
+                else -> getString(
+                    R.string.modelshare_linked,
+                    model.appLabel,
+                    ModelShareSize.text(model.sizeBytes)
+                )
+            }
+            mainHandler.post {
+                if (settingsBinding === dialogBinding) dialogBinding.modelShareStatus.text = text
+            }
+        }
+    }
+
+    private fun findSharedModel(dialogBinding: DialogSettingsBinding) {
+        if (modelStore.localModel() != null) {
+            toast(getString(R.string.modelshare_downloaded))
+            return
+        }
+        dialogBinding.modelShareStatus.setText(R.string.modelshare_checking)
+        executor.execute {
+            val found = shareClient.firstReady()
+            mainHandler.post {
+                if (settingsBinding !== dialogBinding) return@post
+                if (found == null) {
+                    dialogBinding.modelShareStatus.setText(R.string.modelshare_not_found)
+                } else {
+                    modelStore.setLinked(found)
+                    dialogBinding.modelShareStatus.text = getString(
+                        R.string.modelshare_found,
+                        found.appLabel,
+                        found.sizeText
+                    )
+                }
+            }
+        }
+    }
+
+    private fun downloadSharedModel(dialogBinding: DialogSettingsBinding) {
+        if (busy) return
+        if (modelStore.localModel() != null) {
+            toast(getString(R.string.modelshare_downloaded))
+            return
+        }
+        busy = true
+        modelDownloader?.cancel()
+        val downloader = SharedModelDownloader(modelStore)
+        modelDownloader = downloader
+        dialogBinding.modelShareStatus.text = getString(R.string.modelshare_downloading, 0)
+
+        executor.execute {
+            downloader.download(
+                SharedModelDownloader.DEFAULT_MODEL_URL,
+                SharedModelDownloader.DEFAULT_MODEL_NAME
+            ) { event ->
+                when (event) {
+                    is SharedModelDownloader.Event.Started -> mainHandler.post {
+                        if (settingsBinding === dialogBinding) {
+                            dialogBinding.modelShareStatus.text = getString(
+                                R.string.modelshare_downloading,
+                                0
+                            )
+                        }
+                    }
+
+                    is SharedModelDownloader.Event.Progress -> {
+                        val percent = if (event.totalBytes > 0L) {
+                            ((event.downloaded * 100L) / event.totalBytes).toInt().coerceIn(0, 100)
+                        } else {
+                            -1
+                        }
+                        mainHandler.post {
+                            if (settingsBinding === dialogBinding) {
+                                dialogBinding.modelShareStatus.text = if (percent >= 0) {
+                                    getString(R.string.modelshare_downloading, percent)
+                                } else {
+                                    getString(
+                                        R.string.modelshare_downloading,
+                                        0
+                                    ) + " " + ModelShareSize.text(event.downloaded)
+                                }
+                            }
+                        }
+                    }
+
+                    is SharedModelDownloader.Event.Done -> mainHandler.post {
+                        busy = false
+                        modelDownloader = null
+                        toast(getString(R.string.modelshare_downloaded))
+                        if (settingsBinding === dialogBinding) {
+                            refreshModelShareStatus(dialogBinding)
+                        }
+                    }
+
+                    is SharedModelDownloader.Event.Failed -> mainHandler.post {
+                        busy = false
+                        modelDownloader = null
+                        if (settingsBinding === dialogBinding) {
+                            dialogBinding.modelShareStatus.text = getString(
+                                R.string.modelshare_failed,
+                                event.message
+                            )
+                        }
+                        showAlert(getString(R.string.modelshare_failed, event.message))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun importSharedModel(uri: Uri) {
+        val dialogBinding = settingsBinding
+        dialogBinding?.modelShareStatus?.setText(R.string.modelshare_checking)
+        busy = true
+        executor.execute {
+            val name = displayNameOf(uri) ?: SharedModelStore.DEFAULT_NAME
+            val outcome = runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    modelStore.importStream(input, name)
+                } ?: throw IllegalStateException("파일을 열지 못했습니다")
+            }
+            mainHandler.post {
+                busy = false
+                val error = outcome.exceptionOrNull()
+                if (error != null) {
+                    val message = getString(R.string.modelshare_failed, error.message ?: "")
+                    dialogBinding?.modelShareStatus?.text = message
+                    showAlert(message)
+                } else {
+                    toast(getString(R.string.modelshare_downloaded))
+                    dialogBinding?.let { refreshModelShareStatus(it) }
+                }
+            }
+        }
+    }
+
+    private fun displayNameOf(uri: Uri): String? = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) cursor.getString(index) else null
+                } else {
+                    null
+                }
+            }
+    } catch (e: Exception) {
+        null
+    }
+
+    // ---------------------------------------------------------------- 설정: 업데이트
+
+    private fun checkForUpdate(dialogBinding: DialogSettingsBinding) {
+        dialogBinding.updateStatus.setText(R.string.update_idle)
+        dialogBinding.btnInstallUpdate.visibility = View.GONE
+        executor.execute {
+            val check = updateClient.check(BuildConfig.VERSION_NAME)
+            mainHandler.post {
+                pendingUpdate = check.info?.takeIf { check.newer }
+                if (settingsBinding === dialogBinding) {
+                    dialogBinding.updateStatus.text = Releases.statusText(
+                        check.info,
+                        BuildConfig.VERSION_NAME,
+                        check.error
+                    )
+                    dialogBinding.btnInstallUpdate.visibility =
+                        if (pendingUpdate != null) View.VISIBLE else View.GONE
+                }
+            }
+        }
+    }
+
+    private fun startUpdateInstall(dialogBinding: DialogSettingsBinding) {
+        val info = pendingUpdate ?: return
+        val cached = updateClient.cachedApk(info)
+        if (cached != null) {
+            launchInstall(cached)
+            return
+        }
+        if (apkMissing(info)) return
+        dialogBinding.updateStatus.text = getString(R.string.update_downloading, 0)
+        executor.execute {
+            val outcome = updateClient.download(info) { done, total ->
+                val percent = if (total > 0L) ((done * 100L) / total).toInt().coerceIn(0, 100) else -1
+                mainHandler.post {
+                    if (settingsBinding === dialogBinding) {
+                        dialogBinding.updateStatus.text = if (percent >= 0) {
+                            getString(R.string.update_downloading, percent)
+                        } else {
+                            getString(R.string.update_downloading, 0)
+                        }
+                    }
+                }
+            }
+            mainHandler.post {
+                when (outcome) {
+                    is UpdateClient.Download.Done -> {
+                        dialogBinding.updateStatus.text = info.name
+                        launchInstall(outcome.file)
+                    }
+
+                    is UpdateClient.Download.Failed -> {
+                        val message = getString(R.string.update_failed, outcome.message)
+                        dialogBinding.updateStatus.text = message
+                        showAlert(message)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun apkMissing(info: Releases.Info): Boolean {
+        if (info.apkUrl.isNullOrBlank()) {
+            toast(getString(R.string.update_failed, "릴리스에 APK 파일이 없습니다"))
+            return true
+        }
+        return false
+    }
+
+    private fun launchInstall(file: java.io.File) {
+        if (!updateClient.canInstallPackages()) {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.update_need_permission)
+                .setPositiveButton(R.string.update_open_settings) { _, _ ->
+                    runCatching { startActivity(updateClient.unknownSourcesIntent()) }
+                        .onFailure { toast(getString(R.string.update_failed, it.message ?: "")) }
+                }
+                .setNegativeButton(R.string.close, null)
+                .show()
+            return
+        }
+        runCatching { startActivity(updateClient.installIntent(file)) }
+            .onFailure { toast(getString(R.string.update_failed, it.message ?: "")) }
+    }
+
+
     // ---------------------------------------------------------------- 생명주기
 
     override fun onBackPressed() {
@@ -660,6 +1053,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
+        modelDownloader?.cancel()
+        modelDownloader = null
         executor.shutdownNow()
         ocrEngine?.close()
         ocrEngine = null

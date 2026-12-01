@@ -46,7 +46,7 @@
 
     <string name="need_photo">먼저 사진을 불러와 주세요</string>
     <string name="need_key_title">Gemini API 키가 필요해요</string>
-    <string name="need_key_body">캐리커처·인물 보정·AI 지우개는 Google Gemini 이미지 모델을 사용합니다.\n\n1. Google AI Studio(aistudio.google.com)에서 API 키를 발급받으세요.\n2. 아래에 키를 붙여 넣고 저장하면 바로 사용할 수 있어요.\n\n글자 추출(OCR)은 휴대폰 안에서만 동작해 키가 필요 없습니다.</string>
+    <string name="need_key_body">Gemini 처리 방식을 고르면 캐리커처·인물 보정·AI 지우개를 Google Gemini 이미지 모델로 처리합니다.\n\n1. Google AI Studio(aistudio.google.com)에서 API 키를 발급받으세요.\n2. 아래에 키를 붙여 넣고 저장하면 바로 사용할 수 있어요.\n\n설정에서 ‘온디바이스 · 폰 자체 처리’를 고르면 키 없이 폰 안에서 처리합니다. 글자 추출(OCR)도 키가 필요 없습니다.</string>
     <string name="enter_key_now">키 입력하기</string>
 
     <string name="settings_title">설정</string>
@@ -55,7 +55,7 @@
     <string name="api_key_current">현재 사용 중: %1$s</string>
     <string name="api_key_source_saved">앱에 저장된 키</string>
     <string name="api_key_source_build">빌드 기본 키</string>
-    <string name="api_key_source_none">없음 (AI 기능 사용 불가)</string>
+    <string name="api_key_source_none">없음 (Gemini 사용 불가)</string>
     <string name="model_label">이미지 모델</string>
     <string name="model_note">모델을 바꿔도 결과가 나오지 않으면 다른 모델로 자동 재시도합니다.</string>
     <string name="api_key_cleared">저장된 키를 지웠어요</string>
@@ -83,4 +83,48 @@
     <string name="storage_permission">저장하려면 사진 접근 권한이 필요해요</string>
     <string name="original_label">원본</string>
     <string name="key_saved">키를 저장했어요</string>
+
+    <!-- 처리 방식 -->
+    <string name="engine_label">처리 방식</string>
+    <string name="engine_on_device">온디바이스 · 폰 자체</string>
+    <string name="engine_on_device_sub">기본값 · 무료/오프라인\n인물보정·지우개·캐리커처·글자</string>
+    <string name="engine_gemini">Google Gemini API</string>
+    <string name="engine_gemini_sub">인터넷 필요 · 더 자연스러운\n입력한 키 또는 내장 키</string>
+    <string name="engine_note">온디바이스는 사진이 폰 밖으로 나가지 않고, 요금도 들지 않아요.</string>
+    <string name="gemini_section">Gemini API 설정</string>
+
+    <!-- 공유 Gemma 모델 -->
+    <string name="modelshare_label">공유 Gemma 4 모델</string>
+    <string name="modelshare_checking">공유 모델을 찾는 중…</string>
+    <string name="modelshare_local">이 앱에 있음 · 다른 지니 앱에 공유 중 (%1$s)</string>
+    <string name="modelshare_linked">%1$s에서 공유받음 (%2$s)</string>
+    <string name="modelshare_none">없음 · 다른 지니 앱에서 찾거나 한 번만 내려받으면 됩니다</string>
+    <string name="modelshare_found">%1$s에서 공유 모델을 찾았어요 (%2$s)</string>
+    <string name="modelshare_not_found">다른 지니 앱에 모델이 없어요. 내려받거나 파일을 가져와 주세요.</string>
+    <string name="modelshare_find">다른 앱에서 찾기</string>
+    <string name="modelshare_download">모델 내려받기</string>
+    <string name="modelshare_import">파일 가져오기</string>
+    <string name="modelshare_delete">모델 삭제</string>
+    <string name="modelshare_deleted">공유 모델을 지웠어요</string>
+    <string name="modelshare_downloading">모델을 내려받는 중… %1$d%%</string>
+    <string name="modelshare_downloaded">모델을 받았어요 · 다른 지니 앱과 공유됩니다</string>
+    <string name="modelshare_failed">모델 준비 실패: %1$s</string>
+    <string name="modelshare_hint">모델은 폰 안에만 저장되고, 다른 지니 앱과는 사본 없이 함께 씁니다.</string>
+
+    <!-- 인앱 업데이트 -->
+    <string name="update_label">앱 업데이트</string>
+    <string name="update_idle">최신 버전인지 확인해 보세요.</string>
+    <string name="update_check">업데이트 확인</string>
+    <string name="update_install">다운로드 후 설치</string>
+    <string name="update_downloading">APK 내려받는 중… %1$d%%</string>
+    <string name="update_need_permission">설치를 허용하려면 ‘출처를 알 수 없는 앱’ 설정에서 지니포토를 허용해 주세요.</string>
+    <string name="update_open_settings">설정 열기</string>
+    <string name="update_failed">%1$s</string>
+    <string name="update_none">새 버전이 없어요.</string>
+
+    <!-- 온디바이스 처리 -->
+    <string name="working_on_device_caricature">폰에서 캐리커처를 그리는 중…</string>
+    <string name="working_on_device_retouch">폰에서 피부를 다듬는 중…</string>
+    <string name="working_on_device_eraser">폰에서 표시한 부분을 메우는 중…</string>
+    <string name="notice_on_device">폰에서 바로 처리합니다 · 사진이 밖으로 나가지 않아요</string>
 </resources>

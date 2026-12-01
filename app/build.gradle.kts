@@ -38,8 +38,8 @@ android {
         applicationId = "com.ryujini.jiniphoto"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
         resValue("string", "app_name", "지니포토")
@@ -111,6 +111,13 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
+}
+
+// 이 빌드 환경은 프로세스/스레드 수 제한이 낮아 테스트 JVM 도 작게 띄웁니다.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "512m"
+    maxParallelForks = 1
+    jvmArgs("-XX:ActiveProcessorCount=1", "-Xss512k")
 }
 
 // CI 는 서명 키스토어 경로(SIGNING_KEY_FILE)를 모든 스텝에 넘기지만 alias·비밀번호는 서명 스텝에만 넘깁니다.
