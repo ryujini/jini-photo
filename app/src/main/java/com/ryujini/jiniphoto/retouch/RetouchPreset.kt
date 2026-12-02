@@ -8,7 +8,10 @@ package com.ryujini.jiniphoto.retouch
  */
 enum class RetouchPreset(val title: String, val settings: RetouchSettings) {
 
-    /** 증명·여권: 얼굴 윤곽은 거의 그대로, 잡티만 살짝. */
+    /**
+     * 증명·여권: 얼굴 윤곽은 거의 그대로, 잡티만 살짝.
+     * 규격 크롭(증명 3×4 · 여권 3.5×4.5), 얼굴 정렬, 배경 정리까지 함께 합니다.
+     */
     ID_PHOTO(
         "증명·여권",
         RetouchSettings(
@@ -23,7 +26,12 @@ enum class RetouchPreset(val title: String, val settings: RetouchSettings) {
             fineMix = 0.55f,
             broadMix = 0.45f,
             highFreqTextureGain = 1.08f,
-            maskFeatherRatio = 0.015f
+            maskFeatherRatio = 0.015f,
+            idPhoto = true,
+            idPhotoAspect = IdPhotoSpec.ID_CARD.aspect,
+            idPhotoHeadRatio = IdPhotoSpec.ID_CARD.headRatio,
+            idPhotoTopMargin = IdPhotoSpec.ID_CARD.topMargin,
+            idPhotoBackground = 0.88f
         )
     ),
 

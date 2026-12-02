@@ -71,11 +71,18 @@ object MeshWarp {
     /** 너무 큰 이동으로 사진이 찢어지지 않게 두는 상한(짧은 변 대비). */
     private const val MAX_SHIFT_RATIO = 0.06f
 
+    /**
+     * 격자 위에 이동량을 쌓습니다.
+     *
+     * [protection] 이 주어지면 그 자리(얼굴 핵심)의 이동량을 거의 0 으로 줄입니다.
+     * 눈·코·입이 움직이지 않으면 다시 표본화되지 않아 선명하게 남습니다.
+     */
     fun buildField(
         width: Int,
         height: Int,
         gridSize: Int,
-        controls: List<WarpControl>
+        controls: List<WarpControl>,
+        protection: FloatArray? = null
     ): DisplacementField {
         val columns = gridSize.coerceIn(8, 512)
         val rows = (columns.toFloat() * height / width).roundToInt().coerceIn(8, 512)
@@ -88,6 +95,7 @@ object MeshWarp {
         }
         val stepX = width.toFloat() / columns
         val stepY = height.toFloat() / rows
+        val hasProtection = protection != null && protection.size >= width * height
 
         for (control in controls) {
             if (control.radius < 0.5f) continue
@@ -104,8 +112,15 @@ object MeshWarp {
                     val vx = i * stepX
                     val distance = hypot(vx - control.x, vy - control.y)
                     if (distance > control.radius) continue
-                    val w = QuinticFalloff.falloff(distance / control.radius)
+                    var w = QuinticFalloff.falloff(distance / control.radius)
                     if (w <= 0.0004f) continue
+                    if (hasProtection) {
+                        val px = vx.toInt().coerceIn(0, width - 1)
+                        val py = vy.toInt().coerceIn(0, height - 1)
+                        val protect = protection!![py * width + px].coerceIn(0f, 1f)
+                        w *= (1f - 0.92f * protect)
+                        if (w <= 0.0004f) continue
+                    }
                     val index = j * rowLength + i
                     dx[index] += w * control.dx
                     dy[index] += w * control.dy
@@ -125,10 +140,22 @@ object MeshWarp {
         return DisplacementField(width, height, columns, rows, dx, dy)
     }
 
-    /** 이동량을 적용해 새 픽셀 배열을 만듭니다. */
-    fun apply(pixels: IntArray, width: Int, height: Int, field: DisplacementField): IntArray {
+    /**
+     * 이동량을 적용해 새 픽셀 배열을 만듭니다.
+     *
+     * 얼굴 핵심([protection] > 0)은 bicubic 으로 표본화해 가장자리를 덜 무디게 하고,
+     * 나머지는 빠른 양선형(bilinear)으로 처리합니다.
+     */
+    fun apply(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        field: DisplacementField,
+        protection: FloatArray? = null
+    ): IntArray {
         if (width <= 0 || height <= 0) return pixels.copyOf()
         val limit = minOf(width, height) * MAX_SHIFT_RATIO
+        val hasProtection = protection != null && protection.size >= width * height
         val out = IntArray(pixels.size)
         for (y in 0 until height) {
             val py = y + 0.5f
@@ -143,7 +170,12 @@ object MeshWarp {
                 }
                 val sx = (px - dx.coerceIn(-limit, limit))
                 val sy = (py - dy.coerceIn(-limit, limit))
-                out[row + x] = sample(pixels, width, height, sx, sy)
+                val sharp = hasProtection && protection!![row + x] > 0.05f
+                out[row + x] = if (sharp) {
+                    sampleCubic(pixels, width, height, sx, sy)
+                } else {
+                    sample(pixels, width, height, sx, sy)
+                }
             }
         }
         return out
@@ -173,5 +205,49 @@ object MeshWarp {
             return (upper + (lower - upper) * fy).roundToInt().coerceIn(0, 255)
         }
         return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
+
+    /**
+     * 세제곱 표본화(Catmull-Rom). 양선형보다 가장자리가 덜 무디어
+     * 눈썹·속눈썹 같은 가는 결이 살아남습니다.
+     */
+    fun sampleCubic(pixels: IntArray, width: Int, height: Int, x: Float, y: Float): Int {
+        val sx = x.coerceIn(0f, width - 1.001f)
+        val sy = y.coerceIn(0f, height - 1.001f)
+        val x0 = sx.toInt()
+        val y0 = sy.toInt()
+        val fx = sx - x0
+        val fy = sy - y0
+
+        val wx = FloatArray(4) { cubicWeight(fx - (it - 1)) }
+        val wy = FloatArray(4) { cubicWeight(fy - (it - 1)) }
+
+        fun channel(shift: Int): Int {
+            var total = 0f
+            for (j in 0 until 4) {
+                val py = (y0 + j - 1).coerceIn(0, height - 1)
+                var rowSum = 0f
+                for (i in 0 until 4) {
+                    val px = (x0 + i - 1).coerceIn(0, width - 1)
+                    val c = (pixels[py * width + px] shr shift) and 0xFF
+                    rowSum += c * wx[i]
+                }
+                total += rowSum * wy[j]
+            }
+            return total.roundToInt().coerceIn(0, 255)
+        }
+
+        return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
+
+    /** Catmull-Rom(a = -0.5) 가중치. */
+    private fun cubicWeight(t: Float): Float {
+        val a = -0.5f
+        val x = abs(t)
+        return when {
+            x <= 1f -> (a + 2f) * x * x * x - (a + 3f) * x * x + 1f
+            x < 2f -> a * x * x * x - 5f * a * x * x + 8f * a * x - 4f * a
+            else -> 0f
+        }
     }
 }

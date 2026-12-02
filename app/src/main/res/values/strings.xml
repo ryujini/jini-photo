@@ -22,8 +22,8 @@
     <!-- 스튜디오 인물 보정 -->
     <string name="quality_fast">빠른 보정</string>
     <string name="quality_hq">고퀄리티</string>
-    <string name="retouch_hint_hq">고퀄리티 · 얼굴 468점 메시 + 몸매 슬림까지 (조금 느려요)</string>
-    <string name="retouch_hint_fast">빠른 보정 · 얼굴과 피부만 빠르게 (몸매 슬림은 고퀄리티에서)</string>
+    <string name="retouch_hint_hq">고퀄리티 · 얼굴 468점 메시 + 몸매 슬림 · 백그라운드에서 2048px로 처리</string>
+    <string name="retouch_hint_fast">빠른 보정 · 얼굴과 피부만 작게(1280px) 빠르게 (몸매 슬림은 고퀄리티에서)</string>
     <string name="retouch_fast_notice">빠른 보정은 몸매 슬림을 빼고 얼굴·피부만 다듬어요</string>
 
     <string name="preset_id_photo">증명·여권</string>
@@ -42,8 +42,17 @@
     <string name="detail_texture">피부결</string>
     <string name="detail_value_percent">%1$.1f%%</string>
     <string name="apply_detail">이 설정으로 보정하기</string>
+    <string name="detail_sheet_title">상세 조절</string>
+    <string name="detail_sheet_hint">슬라이더를 움직여도 위 사진 크기는 그대로예요</string>
+    <string name="detail_close">닫기</string>
 
-    <string name="ocr_hint">사진 전체를 읽거나, 영역을 끌어 지정해 보세요</string>
+    <!-- 증명·여권 규격 -->
+    <string name="id_spec_label">규격</string>
+    <string name="id_spec_id_card">증명 3×4</string>
+    <string name="id_spec_passport">여권 3.5×4.5</string>
+    <string name="id_photo_hint">얼굴을 수평·가운데로 맞추고 규격대로 잘라요 · 배경은 밝게 정리(고퀄리티)</string>
+
+    <string name="ocr_hint">사진 위를 끌어 영역을 지정하거나, 전체를 인식하세요</string>
     <string name="ocr_region">영역 지정</string>
     <string name="ocr_all">전체 인식</string>
     <string name="ocr_region_apply">📝 지정한 영역 인식</string>
@@ -66,18 +75,26 @@
     <string name="studio_no_face">얼굴을 찾지 못했어요. 얼굴이 크게 나온 사진으로 다시 시도해 주세요.</string>
     <string name="done_studio_face">보정 완료 · 얼굴 %1$d곳을 다듬었어요</string>
     <string name="done_studio_face_body">보정 완료 · 얼굴 %1$d곳과 몸매를 다듬었어요</string>
+    <string name="done_id_photo">보정 완료 · 증명사진 규격으로 잘랐어요</string>
 
     <string name="need_photo">먼저 사진을 불러와 주세요</string>
 
     <string name="settings_title">설정</string>
-    <string name="engine_info">모든 처리는 폰 안에서 도는 모델로 합니다.\n인터넷도, API 키도, 요금도 필요 없어요.\n\n인물 보정은 MediaPipe Face Landmarker(468점)와 Pose Landmarker Heavy 로\n얼굴 윤곽을 5차 스무스스텝 메시로 휘고, 2단 주파수 분리로 피부를 정리합니다.</string>
+    <string name="engine_info">모든 처리는 폰 안에서 도는 모델로 합니다.\nAPI 키도, 요금도 필요 없어요.\n\n인물 보정은 MediaPipe Face Landmarker(468점)와 Pose Landmarker Heavy 로\n얼굴 윤곽을 5차 스무스스텝 메시로 휘고, 2단 주파수 분리로 피부를 정리합니다.</string>
+
+    <!-- 외부 인터넷 연결 허용 -->
+    <string name="network_label">외부 인터넷 연결 허용</string>
+    <string name="network_on">켜짐 · 새 버전 확인과 내려받기를 합니다</string>
+    <string name="network_off">꺼짐 · 폰 안의 사진 보정만 합니다 (인터넷 연결 안 함)</string>
+    <string name="network_off_hint">외부 인터넷 연결이 꺼져 있어요. 사진 보정·글자 추출은 그대로 됩니다.</string>
+    <string name="network_off_update">외부 인터넷 연결이 꺼져 있어 새 버전을 확인할 수 없어요.</string>
 
     <string name="error_generic">문제가 생겼어요: %1$s</string>
     <string name="error_on_device">폰 안에서 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.</string>
-    <string name="error_no_region">영역을 먼저 끌어서 지정해 주세요</string>
+    <string name="error_no_region">사진 위를 끌어 영역을 먼저 지정해 주세요</string>
     <string name="notice_retouch">✨ 프리셋을 고르거나 ‘상세 조절’로 직접 맞춰 보세요</string>
     <string name="notice_detail">🎚 슬라이더를 맞춘 뒤 ‘이 설정으로 보정하기’를 누르세요</string>
-    <string name="notice_ocr_region">▭ 글자를 읽을 영역을 끌어 지정하세요</string>
+    <string name="notice_ocr_region">▭ 글자를 읽을 영역을 사진 위에서 끌어 지정하세요</string>
     <string name="notice_unsaved">💾 저장하지 않은 편집이 있어요 · 저장 버튼을 눌러 주세요</string>
     <string name="undo_empty">되돌릴 편집이 없어요</string>
     <string name="compare_hint">누르고 있는 동안 원본이 보여요</string>
@@ -87,9 +104,28 @@
     <string name="storage_permission">저장하려면 사진 접근 권한이 필요해요</string>
     <string name="original_label">원본</string>
     <string name="restored_original">저장하지 않은 편집을 버리고 원본으로 되돌렸어요</string>
+    <string name="retouch_from_original">원본 사진에서 새로 보정했어요</string>
+    <string name="zoom_hint">두 손가락으로 확대·이동 · 두 번 톡 누르면 2배</string>
 
     <string name="models_label">폰 안의 AI 모델</string>
-    <string name="models_body">· 얼굴 메시 — MediaPipe Face Landmarker 468점 (3.7MB, APK 내장)\n· 몸매 — MediaPipe Pose Landmarker Heavy + 인물 분할 (30.6MB, APK 내장)\n· 글자 추출 — ML Kit 한국어/라틴 문자 인식</string>
+    <string name="models_body">· 얼굴 메시 — MediaPipe Face Landmarker 468점 (3.7MB, APK 내장)\n· 몸매 — MediaPipe Pose Landmarker Heavy + 인물 분할 (30.6MB, APK 내장)\n· 글자 추출 — ML Kit 한국어/라틴 문자 인식 (APK 내장)\n· 인터넷을 쓰는 모델은 없습니다.</string>
+
+    <!-- 백그라운드 보정 -->
+    <string name="retouch_channel">보정 처리</string>
+    <string name="retouch_channel_desc">다른 앱을 보거나 화면이 꺼져도 보정을 계속하고 진행 상황을 보여 줍니다.</string>
+    <string name="retouch_channel_done">보정 완료</string>
+    <string name="retouch_channel_done_desc">보정이 끝나면 알려 주고, 누르면 결과를 엽니다.</string>
+    <string name="retouch_notif_progress_title">지니포토 보정 중</string>
+    <string name="retouch_notif_prepare">보정을 준비하는 중…</string>
+    <string name="retouch_notif_done_title">보정이 끝났어요</string>
+    <string name="retouch_notif_failed_title">보정하지 못했어요</string>
+    <string name="retouch_failed_source">원본 사진을 읽지 못했어요.</string>
+    <string name="retouch_failed_save">보정 결과를 저장하지 못했어요.</string>
+    <string name="retouch_done_id_photo">증명사진 규격으로 잘라 보정했어요</string>
+    <string name="retouch_running">보정 중이에요 · 다른 앱을 봐도 계속 됩니다</string>
+    <string name="retouch_already_running">이미 보정 중이에요. 끝나면 알려 드릴게요.</string>
+    <string name="retouch_result_missing">보정 결과를 불러오지 못했어요. 다시 보정해 주세요.</string>
+    <string name="retouch_need_photo_again">사진을 다시 불러와 주세요</string>
 
     <!-- 인앱 업데이트 -->
     <string name="update_label">앱 업데이트</string>

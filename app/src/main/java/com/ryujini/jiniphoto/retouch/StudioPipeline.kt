@@ -5,7 +5,10 @@ package com.ryujini.jiniphoto.retouch
  *
  * 순서
  *   1) 5차 스무스스텝 메시 워핑 : 얼굴(턱선·광대·턱 길이) + 몸매(포즈·마스크)
+ *      · 얼굴 핵심(눈·코·입)은 보호 마스크로 거의 움직이지 않게 하고, 표본화도 더 선명하게 합니다.
+ *      · 워핑 뒤 원본의 고주파(눈썹·입술 결)를 되살려 얼굴이 흐려지지 않게 합니다.
  *   2) 2단 주파수 분리 피부 보정 : 얼굴 피부 마스크 안쪽만
+ *   3) 증명·여권일 때만 : 규격 크롭 · 얼굴 정렬 · 배경 정리 ([IdPhotoComposer])
  *
  * 얼굴을 못 찾으면 아무것도 바꾸지 않고, 몸매 마스크가 없으면 워핑 단계를 건너뜁니다.
  */
@@ -22,17 +25,44 @@ class StudioPipeline {
         val quality: RetouchQuality = RetouchQuality.HQ
     )
 
-    fun run(input: Input): IntArray {
+    /** 결과 사진. 증명·여권 규격 크롭을 하면 크기가 원본과 달라집니다. */
+    data class Result(
+        val pixels: IntArray,
+        val width: Int,
+        val height: Int,
+        val cropped: Boolean = false
+    )
+
+    fun run(input: Input): Result {
         val width = input.width
         val height = input.height
-        if (width <= 0 || height <= 0) return input.pixels.copyOf()
+        if (width <= 0 || height <= 0) {
+            return Result(input.pixels.copyOf(), width, height)
+        }
         val settings = input.settings.sanitized()
         var pixels = input.pixels.copyOf()
 
+        val protection = if (input.faces.isEmpty()) {
+            null
+        } else {
+            FaceDetailGuard.protectMask(width, height, input.faces)
+        }
+
         val controls = warpControls(input, settings)
         if (controls.isNotEmpty()) {
-            val field = MeshWarp.buildField(width, height, gridSize(settings, input.quality), controls)
-            pixels = MeshWarp.apply(pixels, width, height, field)
+            val field = MeshWarp.buildField(
+                width,
+                height,
+                gridSize(settings, input.quality),
+                controls,
+                protection
+            )
+            val warped = MeshWarp.apply(pixels, width, height, field, protection)
+            pixels = if (protection != null) {
+                FaceDetailGuard.restoreDetail(warped, pixels, width, height, protection, field)
+            } else {
+                warped
+            }
         }
 
         if (input.faces.isNotEmpty()) {
@@ -41,7 +71,22 @@ class StudioPipeline {
                 pixels = SkinRetouch.apply(pixels, width, height, mask, settings)
             }
         }
-        return pixels
+
+        if (settings.idPhoto) {
+            val composed = IdPhotoComposer.compose(
+                pixels = pixels,
+                width = width,
+                height = height,
+                faces = input.faces,
+                settings = settings,
+                personMask = input.personMask
+            )
+            if (composed.cropped) {
+                return Result(composed.pixels, composed.width, composed.height, cropped = true)
+            }
+        }
+
+        return Result(pixels, width, height)
     }
 
     /** 이번 처리에 쓸 메시 격자 크기(프리셋 값과 품질 상한 중 작은 쪽). */

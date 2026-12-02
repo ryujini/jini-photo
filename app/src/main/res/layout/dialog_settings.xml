@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -31,6 +32,38 @@
             android:text="@string/engine_info"
             android:textColor="@color/text"
             android:textSize="12sp" />
+
+        <!-- 외부 인터넷 연결 허용 (기본 켜짐) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_status"
+            android:orientation="vertical"
+            android:paddingStart="12dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="10dp">
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchNetwork"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="@string/network_label"
+                android:textColor="@color/text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/networkHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/network_on"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
+        </LinearLayout>
 
         <!-- 모델 안내 -->
         <TextView

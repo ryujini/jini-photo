@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.ryujini.jiniphoto.engine.net.NetworkSettings
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -24,6 +25,10 @@ class UpdateClient(private val context: Context) {
     data class Check(val info: Releases.Info?, val newer: Boolean, val error: String?)
 
     fun check(currentVersion: String): Check {
+        // '외부 인터넷 연결 허용'이 꺼져 있으면 요청 자체를 보내지 않습니다.
+        if (!NetworkSettings.isAllowed(context)) {
+            return Check(null, false, "외부 인터넷 연결이 꺼져 있어요")
+        }
         return try {
             val text = read(
                 Releases.API_LATEST,

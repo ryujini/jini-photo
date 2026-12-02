@@ -43,7 +43,7 @@ class StudioPipelineTest {
             settings = settings,
             quality = quality
         )
-    )
+    ).pixels
 
     @Test
     fun `얼굴을 못 찾으면 사진이 그대로 남는다`() {

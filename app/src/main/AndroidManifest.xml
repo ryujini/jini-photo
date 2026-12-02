@@ -61,6 +61,13 @@
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
 
+        <!-- v1.1.4: 보정을 백그라운드(포그라운드 서비스)에서 고화질로 처리 -->
+        <service
+            android:name=".retouch.RetouchService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
+
         <!-- 업데이트 알림을 누르면 바로 패키지 설치 화면을 여는 다이얼로그형 화면 -->
         <activity
             android:name=".update.InstallPromptActivity"

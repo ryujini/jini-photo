@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
+import com.ryujini.jiniphoto.engine.net.NetworkSettings
 
 /**
  * 새 버전 APK 를 앱 전용 저장소(`cacheDir/updates/`)에 내려받는 포그라운드 서비스(dataSync).
@@ -41,6 +42,13 @@ class UpdateDownloadService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        // '외부 인터넷 연결 허용'이 꺼져 있으면 내려받지 않습니다.
+        if (!NetworkSettings.isAllowed(this)) {
+            finishQuietly(version)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        cancelRequested = false
         running = true
 
         val expected = intent.getLongExtra(EXTRA_SIZE, 0L)
@@ -58,6 +66,7 @@ class UpdateDownloadService : Service() {
             var lastUi = 0L
             var lastNote = 0L
             val outcome = UpdateApkDownloader().download(url, cacheDir, version, expected) { done, total ->
+                if (cancelRequested) throw java.util.concurrent.CancellationException("중지")
                 val now = SystemClock.elapsedRealtime()
                 val whole = total > 0L && done >= total
                 if (whole || now - lastUi >= 500L) {
@@ -103,6 +112,17 @@ class UpdateDownloadService : Service() {
     }
 
     private fun finish(version: String, autoInstall: Boolean, outcome: UpdateApkDownloader.Outcome) {
+        if (cancelRequested) {
+            // 사용자가 '외부 인터넷 연결'을 끄거나 중간에 멈춘 경우: 조용히 정리합니다.
+            cancelRequested = false
+            UpdateNotifications.cancel(this, UpdateNotifications.ID_PROGRESS)
+            UpdateDownloadUi.idle()
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            running = false
+            thread = null
+            stopSelf()
+            return
+        }
         UpdateNotifications.cancel(this, UpdateNotifications.ID_PROGRESS)
         when (outcome) {
             is UpdateApkDownloader.Outcome.Ready -> {
@@ -148,7 +168,16 @@ class UpdateDownloadService : Service() {
         @Volatile
         private var running = false
 
+        /** 사용자가 외부 인터넷 연결을 끄면 진행 중인 내려받기를 중단합니다. */
+        @Volatile
+        private var cancelRequested = false
+
         fun isRunning(): Boolean = running
+
+        fun cancel(context: Context) {
+            cancelRequested = true
+            runCatching { context.stopService(Intent(context, UpdateDownloadService::class.java)) }
+        }
 
         fun startIntent(
             context: Context,

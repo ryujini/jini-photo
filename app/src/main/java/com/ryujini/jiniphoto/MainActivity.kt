@@ -27,16 +27,21 @@ import com.ryujini.jiniphoto.databinding.DialogSettingsBinding
 import com.ryujini.jiniphoto.engine.EditSession
 import com.ryujini.jiniphoto.engine.net.AndroidNetworkGate
 import com.ryujini.jiniphoto.engine.net.NetworkGate
+import com.ryujini.jiniphoto.engine.net.NetworkSettings
 import com.ryujini.jiniphoto.image.BitmapLoader
 import com.ryujini.jiniphoto.image.ImageSaver
-import com.ryujini.jiniphoto.mask.MaskGeometry
 import com.ryujini.jiniphoto.mask.MaskOverlayView
 import com.ryujini.jiniphoto.ocr.TextOcr
 import com.ryujini.jiniphoto.retouch.DetailSlider
+import com.ryujini.jiniphoto.retouch.IdPhotoSpec
+import com.ryujini.jiniphoto.retouch.RetouchJobUi
+import com.ryujini.jiniphoto.retouch.RetouchNotifications
 import com.ryujini.jiniphoto.retouch.RetouchPreset
 import com.ryujini.jiniphoto.retouch.RetouchQuality
+import com.ryujini.jiniphoto.retouch.RetouchService
 import com.ryujini.jiniphoto.retouch.RetouchSettings
-import com.ryujini.jiniphoto.retouch.StudioPortraitEnhancer
+import com.ryujini.jiniphoto.retouch.RetouchStore
+import com.ryujini.jiniphoto.retouch.withSpec
 import com.ryujini.jiniphoto.update.Releases
 import com.ryujini.jiniphoto.update.UpdateApkFiles
 import com.ryujini.jiniphoto.update.UpdateClient
@@ -79,18 +84,15 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         }
 
     private val updateStateListener: (UpdateDownloadUi.State) -> Unit = { state -> onUpdateState(state) }
+    private val retouchStateListener: (RetouchJobUi.State) -> Unit = { state -> onRetouchState(state) }
 
     private val executor = Executors.newSingleThreadExecutor()
-    private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var mode: EditMode = EditMode.NONE
     private var regionSelecting = false
     private var busy = false
     private var ocrEngine: TextOcr? = null
-
-    // 무거운 모델은 처음 쓸 때만 엽니다(앱을 닫을 때 괜히 새로 열지 않도록 null 로 둡니다).
-    private var studioEnhancer: StudioPortraitEnhancer? = null
 
     /** 스튜디오 보정 품질(빠른 보정 / 고퀄리티). */
     internal var retouchQuality: RetouchQuality = RetouchQuality.HQ
@@ -104,12 +106,19 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     internal var selectedPreset: RetouchPreset? = RetouchPreset.STUDIO_PORTRAIT
         private set
 
-    /** 상세 조절 슬라이더가 펼쳐져 있는지. */
+    /** 증명·여권 프리셋에서 고른 규격. */
+    internal var idSpec: IdPhotoSpec = IdPhotoSpec.ID_CARD
+        private set
+
+    /** 상세 조절 시트가 펼쳐져 있는지. */
     internal var detailOpen: Boolean = false
         private set
 
     /** 슬라이더를 프로그램으로 채우는 중인지(그때는 값을 되돌려 쓰지 않음). */
     private var fillingDetail = false
+
+    /** 이미 화면에 올린 보정 결과 파일(같은 결과를 두 번 올리지 않음). */
+    private var appliedRetouchPath: String? = null
 
     private val presetButtons: List<Pair<Int, RetouchPreset>> by lazy {
         listOf(
@@ -143,24 +152,48 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         updateClient = UpdateClient(this)
         networkGate = AndroidNetworkGate(this)
         binding.maskView.listener = this
+        // 영역 지정 좌표는 사진 보기 화면(확대·이동 반영)이 계산합니다.
+        binding.maskView.mapper = binding.photoView
+        binding.maskView.gestureTarget = binding.photoView
 
         setupClicks()
         setupDetailSliders()
         updateUiForMode()
 
         UpdateNotifications.ensureChannels(this)
+        RetouchNotifications.ensureChannel(this)
         startAutoUpdateCheck()
+        handleRetouchIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleRetouchIntent(intent)
     }
 
     override fun onStart() {
         super.onStart()
         UpdateDownloadUi.appVisible = true
         UpdateDownloadUi.addListener(updateStateListener)
+        RetouchJobUi.appVisible = true
+        RetouchJobUi.addListener(retouchStateListener)
+        // 서비스가 도중에 죽었는데 화면이 계속 잠겨 있지 않도록 확인합니다.
+        if (RetouchJobUi.state.phase == RetouchJobUi.Phase.RUNNING && !RetouchService.isRunning()) {
+            busy = false
+            hideProgress()
+            RetouchJobUi.idle()
+        } else {
+            // 앱을 닫아 둔 사이에 끝난 보정이 있으면 이어서 올립니다.
+            onRetouchState(RetouchJobUi.state)
+        }
     }
 
     override fun onStop() {
         UpdateDownloadUi.appVisible = false
         UpdateDownloadUi.removeListener(updateStateListener)
+        RetouchJobUi.appVisible = false
+        RetouchJobUi.removeListener(retouchStateListener)
         super.onStop()
     }
 
@@ -185,7 +218,13 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             binding.root.findViewById<View>(id).setOnClickListener { selectPreset(preset) }
         }
         binding.btnPresetDetail.setOnClickListener { openDetail() }
-        binding.btnApplyDetail.setOnClickListener { runRetouch() }
+        binding.btnDetailClose.setOnClickListener { closeDetail() }
+        binding.btnApplyDetail.setOnClickListener {
+            closeDetail()
+            runRetouch()
+        }
+        binding.btnSpecIdCard.setOnClickListener { selectIdSpec(IdPhotoSpec.ID_CARD) }
+        binding.btnSpecPassport.setOnClickListener { selectIdSpec(IdPhotoSpec.PASSPORT) }
 
         binding.btnOcrAll.setOnClickListener { runOcrAll() }
         binding.btnOcrRegion.setOnClickListener { toggleRegionSelection() }
@@ -236,6 +275,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         binding.maskView.visibility = if (overlayNeeded) View.VISIBLE else View.GONE
         binding.maskView.mode =
             if (regionSelecting) MaskOverlayView.Mode.REGION else MaskOverlayView.Mode.NONE
+        // 영역을 그리는 동안에는 사진이 따라 움직이지 않게 합니다.
+        binding.photoView.panEnabled = !regionSelecting
 
         updateModeCards()
         updateRetouchPanel()
@@ -248,7 +289,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         }
     }
 
-    /** 보정 패널: 품질 토글 · 프리셋 5종 + 상세 조절 · (상세일 때) 슬라이더. */
+    /** 보정 패널: 품질 토글 · 프리셋 5종 + 상세 조절 · (증명·여권일 때) 규격. */
     private fun updateRetouchPanel() {
         binding.btnQualityFast.setBackgroundResource(
             if (retouchQuality == RetouchQuality.FAST) R.drawable.bg_mode_selected else R.drawable.bg_chip
@@ -271,6 +312,21 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         binding.btnPresetDetail.setBackgroundResource(
             if (detailOpen) R.drawable.bg_mode_selected else R.drawable.bg_chip
         )
+
+        val idSpecVisible = !detailOpen && selectedPreset == RetouchPreset.ID_PHOTO
+        binding.idSpecRow.visibility = if (idSpecVisible) View.VISIBLE else View.GONE
+        if (idSpecVisible) {
+            val cardSelected = idSpec == IdPhotoSpec.ID_CARD
+            binding.btnSpecIdCard.setBackgroundResource(
+                if (cardSelected) R.drawable.bg_mode_selected else R.drawable.bg_chip
+            )
+            binding.btnSpecPassport.setBackgroundResource(
+                if (!cardSelected) R.drawable.bg_mode_selected else R.drawable.bg_chip
+            )
+        }
+
+        // 상세 조절은 화면 아래에 겹쳐 띄워 사진 크기를 줄이지 않습니다.
+        binding.detailSheet.visibility = if (detailOpen) View.VISIBLE else View.GONE
         binding.detailScroll.visibility = if (detailOpen) View.VISIBLE else View.GONE
     }
 
@@ -285,15 +341,30 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     /** 프리셋을 고르면 그 수치로 바로 보정합니다. (테스트에서도 부릅니다) */
     internal fun selectPreset(preset: RetouchPreset) {
         if (busy) return
-        if (session.current == null) {
+        if (session.base == null) {
             toast(getString(R.string.need_photo))
             return
         }
-        retouchSettings = preset.settings
+        var settings = preset.settings
+        if (settings.idPhoto) {
+            // 증명·여권은 규격 크롭과 배경 정리가 필요해서 항상 고퀄리티로 처리합니다.
+            settings = settings.withSpec(idSpec)
+            if (retouchQuality != RetouchQuality.HQ) retouchQuality = RetouchQuality.HQ
+        }
+        retouchSettings = settings
         selectedPreset = preset
         detailOpen = false
         updateRetouchPanel()
         runRetouch()
+    }
+
+    /** 증명·여권 규격을 바꾸면 그 규격으로 다시 보정합니다. */
+    internal fun selectIdSpec(spec: IdPhotoSpec) {
+        if (idSpec == spec && retouchSettings.idPhoto) return
+        idSpec = spec
+        retouchSettings = retouchSettings.withSpec(spec)
+        updateRetouchPanel()
+        if (!busy && session.base != null) runRetouch()
     }
 
     /** '상세 조절' — 지금 수치에서 시작하는 슬라이더를 펼칩니다. */
@@ -307,6 +378,12 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         fillDetailSliders(retouchSettings)
         updateRetouchPanel()
         setStatus(getString(R.string.notice_detail))
+    }
+
+    internal fun closeDetail() {
+        detailOpen = false
+        updateRetouchPanel()
+        updateUiForMode()
     }
 
     private fun fillDetailSliders(settings: RetouchSettings) {
@@ -411,10 +488,12 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         session.load(bitmap)
         mode = EditMode.NONE
         regionSelecting = false
+        appliedRetouchPath = null
         binding.maskView.reset()
+        binding.photoView.resetZoom()
         refreshPhoto()
         updateUiForMode()
-        setStatus(null)
+        setStatus(getString(R.string.zoom_hint))
     }
 
     private fun refreshPhoto() {
@@ -428,6 +507,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
      *
      * 요구사항 v1.1.1-2: 저장하지 않은 편집이 있는데 **다른 탭**으로 옮기면
      * 그 편집을 버리고 원본(마지막으로 저장한 사진)으로 되돌립니다.
+     *
+     * 글자 추출 탭에서는 사진 위 끌기가 곧 '영역 지정'이 되도록 바로 켜 둡니다.
      */
     private fun selectMode(selected: EditMode) {
         if (session.current == null) {
@@ -444,57 +525,70 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         }
 
         mode = selected
-        regionSelecting = false
+        regionSelecting = selected == EditMode.OCR
         binding.maskView.reset()
         updateUiForMode()
     }
 
     // ---------------------------------------------------------------- 스튜디오 인물 보정
 
-    /** 지금 수치·품질로 보정하고 결과를 화면에 올립니다. */
+    /**
+     * 지금 수치·품질로 보정합니다.
+     *
+     * - **항상 원본 사진([EditSession.base])에서 새로 처리합니다.** 프리셋을 바꿔도
+     *   이전 보정 결과 위에 겹쳐 쌓이지 않습니다.
+     * - 처리는 [RetouchService](포그라운드 서비스)가 맡아서, 다른 앱을 보거나 화면을 잠가도
+     *   계속되고 끝나면 알림으로 알려 줍니다.
+     */
     internal fun runRetouch() {
-        val source = session.current ?: return
-        if (busy) return
-        // Robolectric 단위 테스트에서는 MediaPipe 네이티브 모델을 열지 않습니다.
-        if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
-
-        val settings = retouchSettings
-        val quality = retouchQuality
-        busy = true
-        showProgress(getString(R.string.working_studio_retouch))
-        executor.execute {
-            val result = try {
-                studio().enhance(source, settings, quality) { message ->
-                    mainHandler.post { if (busy) binding.progressText.text = message }
-                }
-            } catch (t: Throwable) {
-                null
-            }
-            mainHandler.post {
-                busy = false
-                hideProgress()
-                if (result == null) {
-                    showAlert(getString(R.string.error_generic, getString(R.string.error_on_device)))
-                    return@post
-                }
-                if (result.faceCount == 0) {
-                    val message = getString(R.string.studio_no_face)
-                    setStatus(message)
-                    toast(message)
-                    return@post
-                }
-                val done = if (result.bodyAdjusted) {
-                    getString(R.string.done_studio_face_body, result.faceCount)
-                } else {
-                    getString(R.string.done_studio_face, result.faceCount)
-                }
-                applyEditedImage(result.bitmap, done)
-            }
+        if (busy || RetouchService.isRunning()) {
+            if (RetouchService.isRunning()) toast(getString(R.string.retouch_already_running))
+            return
         }
+        // Robolectric 단위 테스트에서는 MediaPipe·서비스를 띄우지 않습니다.
+        if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
+        val source = session.base ?: run {
+            toast(getString(R.string.need_photo))
+            return
+        }
+        withNotificationPermission { startBackgroundRetouch(source) }
     }
 
-    private fun studio(): StudioPortraitEnhancer =
-        studioEnhancer ?: StudioPortraitEnhancer(this).also { studioEnhancer = it }
+    private fun startBackgroundRetouch(source: Bitmap) {
+        val settings = retouchSettings
+        val quality = retouchQuality
+        val original = session.current !== session.base
+        busy = true
+        showProgress(getString(R.string.working_studio_retouch))
+        setStatus(getString(R.string.retouch_running))
+        executor.execute {
+            val file = RetouchStore.sourceFile(cacheDir)
+            val written = RetouchStore.write(source, file)
+            mainHandler.post {
+                if (!written) {
+                    busy = false
+                    hideProgress()
+                    showAlert(getString(R.string.error_generic, getString(R.string.retouch_failed_save)))
+                    return@post
+                }
+                val started = runCatching {
+                    ContextCompat.startForegroundService(
+                        this,
+                        RetouchService.startIntent(this, file.absolutePath, settings, quality)
+                    )
+                }.isSuccess
+                if (!started) {
+                    busy = false
+                    hideProgress()
+                    showAlert(getString(R.string.error_generic, "보정 서비스를 시작하지 못했어요"))
+                }
+            }
+        }
+        if (original) {
+            // 원본에서 새로 시작한다는 것을 상태줄로도 알려 줍니다.
+            setStatus(getString(R.string.retouch_from_original))
+        }
+    }
 
     /** 편집 결과를 화면과 세션에 반영합니다. (테스트에서도 부릅니다) */
     internal fun applyEditedImage(bitmap: Bitmap, message: String = getString(R.string.done_edit)) {
@@ -505,6 +599,81 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         updateUiForMode()
         setStatus(message)
         toast(message)
+    }
+
+    /** 백그라운드 보정 결과를 화면에 올립니다(앱 안·알림 양쪽에서 부릅니다). */
+    private fun applyRetouchResult(resultPath: String, sourcePath: String, summary: String) {
+        if (appliedRetouchPath == resultPath) return
+        appliedRetouchPath = resultPath
+        val needsBase = session.base == null
+        executor.execute {
+            val bitmap = RetouchStore.read(File(resultPath))
+            val base = if (needsBase && sourcePath.isNotBlank()) {
+                RetouchStore.read(File(sourcePath))
+            } else {
+                null
+            }
+            mainHandler.post {
+                busy = false
+                hideProgress()
+                if (bitmap == null) {
+                    toast(getString(R.string.retouch_result_missing))
+                    return@post
+                }
+                if (session.base == null) {
+                    if (base == null) {
+                        toast(getString(R.string.retouch_need_photo_again))
+                        return@post
+                    }
+                    // 앱을 닫아 둔 사이에 끝난 결과: 원본을 다시 올린 뒤 결과를 얹습니다.
+                    applyLoadedPhoto(base)
+                    mode = EditMode.RETOUCH
+                    updateUiForMode()
+                }
+                applyEditedImage(
+                    bitmap,
+                    summary.ifBlank { getString(R.string.done_edit) }
+                )
+            }
+        }
+    }
+
+    private fun onRetouchState(state: RetouchJobUi.State) {
+        when (state.phase) {
+            RetouchJobUi.Phase.RUNNING -> {
+                busy = true
+                showProgress(state.message.ifBlank { getString(R.string.working_studio_retouch) })
+            }
+
+            RetouchJobUi.Phase.DONE -> {
+                busy = false
+                hideProgress()
+                RetouchNotifications.cancel(this, RetouchNotifications.ID_DONE)
+                val path = state.resultPath
+                if (path != null) {
+                    applyRetouchResult(path, state.sourcePath, state.summary)
+                }
+                RetouchJobUi.idle()
+            }
+
+            RetouchJobUi.Phase.FAILED -> {
+                busy = false
+                hideProgress()
+                RetouchNotifications.cancel(this, RetouchNotifications.ID_FAILED)
+                showAlert(state.error ?: getString(R.string.error_on_device))
+                RetouchJobUi.idle()
+            }
+
+            RetouchJobUi.Phase.IDLE -> Unit
+        }
+    }
+
+    private fun handleRetouchIntent(intent: Intent?) {
+        val result = intent?.getStringExtra(RetouchStore.EXTRA_RESULT) ?: return
+        val source = intent.getStringExtra(RetouchStore.EXTRA_SOURCE).orEmpty()
+        intent.removeExtra(RetouchStore.EXTRA_RESULT)
+        val summary = RetouchJobUi.state.summary
+        applyRetouchResult(result, source, summary)
     }
 
     // ---------------------------------------------------------------- 되돌리기 · 원본 비교
@@ -624,10 +793,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             return
         }
         regionSelecting = !regionSelecting
-        if (regionSelecting) {
-            binding.maskView.clearRegion()
-            mode = EditMode.OCR
-        }
+        mode = EditMode.OCR
+        binding.maskView.clearRegion()
         updateUiForMode()
     }
 
@@ -638,28 +805,13 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     private fun runOcrRegion() {
         val image = session.current ?: return
-        val rect = binding.maskView.regionRect
+        // overlay 가 사진 픽셀 좌표로 영역을 들고 있습니다(확대·이동해도 정확).
+        val rect = binding.maskView.regionPixels()
         if (rect == null) {
             toast(getString(R.string.error_no_region))
             return
         }
-        if (binding.maskView.width <= 0 || binding.maskView.height <= 0) {
-            toast(getString(R.string.error_no_region))
-            return
-        }
-        val fit = MaskGeometry.fitCenter(
-            binding.maskView.width,
-            binding.maskView.height,
-            image.width,
-            image.height
-        )
-        val cropRect = MaskGeometry.viewRectToImageRect(
-            floatArrayOf(rect.left, rect.top, rect.right, rect.bottom),
-            fit,
-            image.width,
-            image.height
-        )
-        val cropped = BitmapLoader.crop(image, cropRect)
+        val cropped = BitmapLoader.crop(image, rect)
         if (cropped == null) {
             toast(getString(R.string.error_no_region))
             return
@@ -725,6 +877,21 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         val dialogBinding = DialogSettingsBinding.inflate(layoutInflater)
         settingsBinding = dialogBinding
 
+        val allowed = NetworkSettings.isAllowed(this)
+        dialogBinding.switchNetwork.isChecked = allowed
+        dialogBinding.networkHint.setText(if (allowed) R.string.network_on else R.string.network_off)
+        applyNetworkUi(dialogBinding, allowed)
+
+        dialogBinding.switchNetwork.setOnCheckedChangeListener { _, checked ->
+            NetworkSettings.setAllowed(this, checked)
+            dialogBinding.networkHint.setText(if (checked) R.string.network_on else R.string.network_off)
+            applyNetworkUi(dialogBinding, checked)
+            if (!checked) {
+                stopUpdateDownload()
+                dialogBinding.updateStatus.setText(R.string.network_off_hint)
+            }
+        }
+
         dialogBinding.btnCheckUpdate.setOnClickListener { checkForUpdate(dialogBinding) }
         dialogBinding.btnInstallUpdate.setOnClickListener { startUpdateInstall(dialogBinding) }
 
@@ -738,12 +905,29 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         dialog.show()
     }
 
+    /** 외부 인터넷 연결이 꺼져 있으면 업데이트 버튼을 흐리게 하고 누를 수 없게 합니다. */
+    private fun applyNetworkUi(dialogBinding: DialogSettingsBinding, allowed: Boolean) {
+        dialogBinding.btnCheckUpdate.isEnabled = allowed
+        dialogBinding.btnCheckUpdate.alpha = if (allowed) 1f else 0.4f
+        dialogBinding.btnInstallUpdate.alpha = if (allowed) 1f else 0.4f
+        if (!allowed) dialogBinding.btnInstallUpdate.visibility = View.GONE
+    }
+
+    private fun stopUpdateDownload() {
+        UpdateDownloadService.cancel(this)
+        UpdateDownloadUi.idle()
+        UpdateNotifications.cancel(this, UpdateNotifications.ID_PROGRESS)
+        UpdateNotifications.cancel(this, UpdateNotifications.ID_READY)
+    }
+
     // ---------------------------------------------------------------- 업데이트
 
     /** 앱을 열 때 조용한 확인. 새 버전이 있으면 와이파이에서 미리 받아 둡니다. */
     private fun startAutoUpdateCheck() {
         if (autoUpdateChecked) return
         autoUpdateChecked = true
+        // '외부 인터넷 연결 허용'이 꺼져 있으면 아무것도 요청하지 않습니다.
+        if (!NetworkSettings.isAllowed(this)) return
         // Robolectric 단위 테스트에서는 실제 GitHub 에 접속하지 않습니다.
         if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
         executor.execute {
@@ -755,6 +939,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     private fun onUpdateFound(info: Releases.Info) {
         if (isFinishing) return
+        if (!NetworkSettings.isAllowed(this)) return
         val known = pendingUpdate
         if (known == null || Releases.compare(info.version, known.version) > 0) pendingUpdate = info
         if (UpdatePrefs.dismissedVersion(this) == info.version) return
@@ -773,6 +958,10 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     /** 직접 시작한 내려받기. 끝나면 묻지 않고 바로 설치 화면을 엽니다. */
     private fun startUpdateInstall(dialogBinding: DialogSettingsBinding) {
+        if (!NetworkSettings.isAllowed(this)) {
+            dialogBinding.updateStatus.setText(R.string.network_off_hint)
+            return
+        }
         val info = pendingUpdate ?: return
         val ready = updateClient.cachedApk(info)
         if (ready != null) {
@@ -790,6 +979,10 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     }
 
     private fun startUpdateDownload(info: Releases.Info, autoInstall: Boolean): Boolean {
+        if (!NetworkSettings.isAllowed(this)) {
+            if (autoInstall) toast(getString(R.string.network_off_hint))
+            return false
+        }
         val url = info.apkUrl
         if (url.isNullOrBlank()) {
             if (autoInstall) toast(getString(R.string.update_failed, "릴리스에 APK 파일이 없습니다"))
@@ -806,6 +999,10 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     }
 
     private fun checkForUpdate(dialogBinding: DialogSettingsBinding) {
+        if (!NetworkSettings.isAllowed(this)) {
+            dialogBinding.updateStatus.setText(R.string.network_off_update)
+            return
+        }
         UpdatePrefs.clearDismissed(this)
         dialogBinding.updateStatus.setText(R.string.update_idle)
         dialogBinding.btnInstallUpdate.visibility = View.GONE
@@ -821,7 +1018,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
                 } else {
                     Releases.statusText(check.info, BuildConfig.VERSION_NAME, check.error)
                 }
-                dialogBinding.btnInstallUpdate.visibility = if (info != null) View.VISIBLE else View.GONE
+                dialogBinding.btnInstallUpdate.visibility =
+                    if (info != null && NetworkSettings.isAllowed(this)) View.VISIBLE else View.GONE
                 dialogBinding.btnInstallUpdate.setText(
                     if (ready != null) R.string.update_install_now else R.string.update_install
                 )
@@ -928,6 +1126,10 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     // ---------------------------------------------------------------- 생명주기
 
     override fun onBackPressed() {
+        if (detailOpen) {
+            closeDetail()
+            return
+        }
         if (mode != EditMode.NONE || regionSelecting) {
             mode = EditMode.NONE
             regionSelecting = false
@@ -941,12 +1143,9 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
-        downloadExecutor.shutdownNow()
         executor.shutdownNow()
         ocrEngine?.close()
         ocrEngine = null
-        studioEnhancer?.let { runCatching { it.close() } }
-        studioEnhancer = null
     }
 
     // ---------------------------------------------------------------- MaskOverlayView.Listener

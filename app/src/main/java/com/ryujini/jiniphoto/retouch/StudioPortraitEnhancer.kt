@@ -9,6 +9,7 @@ import java.io.Closeable
  * 사진 한 장을 스튜디오 보정합니다. (Bitmap ↔ MediaPipe ↔ 순수 계산)
  *
  * 처리용 사본의 긴 변은 품질 모드에 따라 1280(빠른 보정) / 1600(고퀄리티)입니다.
+ * 백그라운드 서비스는 [maxDim] 으로 더 큰 값(2048)을 줘서 고화질로 처리합니다.
  * 분석(MediaPipe)은 품질별로 한 번만 열어 재사용하고, 앱을 닫을 때 정리합니다.
  */
 class StudioPortraitEnhancer(private val context: Context) : Closeable {
@@ -16,7 +17,9 @@ class StudioPortraitEnhancer(private val context: Context) : Closeable {
     data class Result(
         val bitmap: Bitmap,
         val faceCount: Int,
-        val bodyAdjusted: Boolean
+        val bodyAdjusted: Boolean,
+        /** 증명·여권 규격으로 잘라 냈는지 */
+        val cropped: Boolean = false
     )
 
     private var analyzer: MediaPipeAnalyzer? = null
@@ -26,9 +29,10 @@ class StudioPortraitEnhancer(private val context: Context) : Closeable {
         source: Bitmap,
         settings: RetouchSettings,
         quality: RetouchQuality,
-        progress: (String) -> Unit = {}
+        progress: (String) -> Unit = {},
+        maxDim: Int = quality.workMaxDim
     ): Result {
-        val work = OnDeviceEditor.workCopy(source, quality.workMaxDim)
+        val work = OnDeviceEditor.workCopy(source, maxDim)
         val width = work.width
         val height = work.height
         val pixels = IntArray(width * height)
@@ -51,12 +55,13 @@ class StudioPortraitEnhancer(private val context: Context) : Closeable {
             )
         )
         progress("2단 주파수로 피부를 정리하는 중…")
-        val result = Bitmap.createBitmap(output, width, height, Bitmap.Config.ARGB_8888)
+        val result = Bitmap.createBitmap(output.pixels, output.width, output.height, Bitmap.Config.ARGB_8888)
         return Result(
             bitmap = result,
             faceCount = analysis.faces.size,
             bodyAdjusted = analysis.personMask != null && analysis.pose.isNotEmpty() &&
-                settings.bodySlimStrength > 0f
+                settings.bodySlimStrength > 0f,
+            cropped = output.cropped
         )
     }
 

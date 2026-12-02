@@ -18,6 +18,11 @@ package com.ryujini.jiniphoto.retouch
  *  - [highFreqTextureGain]  : 보존할 고주파(모공·피부결) 배율. 1.0 = 그대로
  *  - [maskFeatherRatio]     : 피부 마스크 테두리를 흐리는 폭(짧은 변 대비)
  *  - [skinTone]             : 피부 톤을 밝게 하는 정도(0~)
+ *  - [idPhoto]              : 증명·여권 규격 크롭(정렬·배경 정리 포함)을 할지
+ *  - [idPhotoAspect]        : 규격 비율(가로/세로). 증명 0.75, 여권 0.778
+ *  - [idPhotoHeadRatio]     : 사진 높이에서 정수리~턱이 차지할 비율
+ *  - [idPhotoTopMargin]     : 사진 위쪽에서 정수리까지의 여백 비율
+ *  - [idPhotoBackground]    : 배경을 밝은 단색으로 정리하는 세기(0~1)
  */
 data class RetouchSettings(
     val meshGridSize: Int = 160,
@@ -32,7 +37,12 @@ data class RetouchSettings(
     val broadMix: Float = 0.65f,
     val highFreqTextureGain: Float = 1.14f,
     val maskFeatherRatio: Float = 0.020f,
-    val skinTone: Float = 0f
+    val skinTone: Float = 0f,
+    val idPhoto: Boolean = false,
+    val idPhotoAspect: Float = 0.75f,
+    val idPhotoHeadRatio: Float = 0.64f,
+    val idPhotoTopMargin: Float = 0.11f,
+    val idPhotoBackground: Float = 0f
 ) {
 
     /** 손가락 슬라이더·프리셋에서 온 값이 범위를 벗어나도 사진을 망치지 않게 다듬습니다. */
@@ -49,7 +59,11 @@ data class RetouchSettings(
         broadMix = broadMix.coerceIn(0f, 1f),
         highFreqTextureGain = highFreqTextureGain.coerceIn(0.5f, 2f),
         maskFeatherRatio = maskFeatherRatio.coerceIn(0f, 0.08f),
-        skinTone = skinTone.coerceIn(0f, 0.2f)
+        skinTone = skinTone.coerceIn(0f, 0.2f),
+        idPhotoAspect = idPhotoAspect.coerceIn(0.5f, 1.1f),
+        idPhotoHeadRatio = idPhotoHeadRatio.coerceIn(0.45f, 0.9f),
+        idPhotoTopMargin = idPhotoTopMargin.coerceIn(0f, 0.3f),
+        idPhotoBackground = idPhotoBackground.coerceIn(0f, 1f)
     )
 
     /** 윤곽을 전혀 건드리지 않는지(피부만 깔끔 모드). */
@@ -57,8 +71,58 @@ data class RetouchSettings(
         get() = jawSlimStrength <= 0f && cheekSlimStrength <= 0f &&
             chinLengthOffset == 0f && bodySlimStrength <= 0f
 
+    /**
+     * 백그라운드 서비스(다른 화면·잠금 상태에서 처리)로 수치를 넘길 때 쓰는 한 줄 배열.
+     * 화면과 서비스가 따로 놀지 않도록 이 한 곳에서만 변환합니다.
+     */
+    fun toFloatArray(): FloatArray = floatArrayOf(
+        meshGridSize.toFloat(),
+        jawSlimStrength,
+        cheekSlimStrength,
+        chinLengthOffset,
+        warpRadiusRatio,
+        bodySlimStrength,
+        fineBlurRadiusRatio,
+        broadBlurRadiusRatio,
+        fineMix,
+        broadMix,
+        highFreqTextureGain,
+        maskFeatherRatio,
+        skinTone,
+        if (idPhoto) 1f else 0f,
+        idPhotoAspect,
+        idPhotoHeadRatio,
+        idPhotoTopMargin,
+        idPhotoBackground
+    )
+
     companion object {
         const val MAX_SLIM = 0.08f
         const val MAX_CHIN = 0.04f
+
+        /** [toFloatArray] 로 넘어온 수치를 되살립니다. 형식이 다르면 null. */
+        fun fromFloatArray(values: FloatArray?): RetouchSettings? {
+            if (values == null || values.size < 18) return null
+            return RetouchSettings(
+                meshGridSize = values[0].toInt(),
+                jawSlimStrength = values[1],
+                cheekSlimStrength = values[2],
+                chinLengthOffset = values[3],
+                warpRadiusRatio = values[4],
+                bodySlimStrength = values[5],
+                fineBlurRadiusRatio = values[6],
+                broadBlurRadiusRatio = values[7],
+                fineMix = values[8],
+                broadMix = values[9],
+                highFreqTextureGain = values[10],
+                maskFeatherRatio = values[11],
+                skinTone = values[12],
+                idPhoto = values[13] >= 0.5f,
+                idPhotoAspect = values[14],
+                idPhotoHeadRatio = values[15],
+                idPhotoTopMargin = values[16],
+                idPhotoBackground = values[17]
+            ).sanitized()
+        }
     }
 }
