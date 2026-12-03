@@ -6,6 +6,9 @@ import kotlin.math.roundToInt
  * '상세 조절' 슬라이더(0~1000)와 실제 보정 수치 사이의 변환.
  *
  * 화면 코드와 계산 코드가 따로 놀지 않도록 한곳에 모아 두고, 단위 테스트로 확인합니다.
+ *
+ * 슬라이더 값과 프리셋 수치가 서로 되돌아오도록([blemish]·[fineMix]·[broadMix]) 비율을
+ * 맞춰 두었습니다. (프리셋은 `broadMix ≈ fineMix * 0.765` 규칙을 지킵니다)
  */
 object DetailSlider {
 
@@ -31,10 +34,10 @@ object DetailSlider {
 
     fun bodyProgress(strength: Float): Int = ((strength / 0.05f) * MAX).roundToInt().coerceIn(0, MAX)
 
-    /** 미세 잡티 정리 — 0~1 을 1차·2차 블러 섞기로 나눠 씁니다. */
+    /** 미세 잡티 정리 — 0~1 을 잡티·색 얼룩 세기로 나눠 씁니다. */
     fun fineMix(blemish: Float): Float = (0.85f * blemish).coerceIn(0f, 1f)
 
-    fun broadMix(blemish: Float): Float = (0.75f * blemish).coerceIn(0f, 1f)
+    fun broadMix(blemish: Float): Float = (0.65f * blemish).coerceIn(0f, 1f)
 
     fun blemish(fineMix: Float, broadMix: Float): Float {
         // 슬라이더는 하나뿐이라, 1차(미세) 블러를 기준으로 되돌립니다.

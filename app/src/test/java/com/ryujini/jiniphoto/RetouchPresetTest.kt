@@ -25,10 +25,10 @@ class RetouchPresetTest {
         assertClose(0.42f, s.warpRadiusRatio)
         assertClose(0.012f, s.bodySlimStrength)
         assertClose(0.005f, s.fineBlurRadiusRatio)
-        assertClose(0.018f, s.broadBlurRadiusRatio)
-        assertClose(0.55f, s.fineMix)
-        assertClose(0.45f, s.broadMix)
-        assertClose(1.08f, s.highFreqTextureGain)
+        assertClose(0.055f, s.broadBlurRadiusRatio)
+        assertClose(0.42f, s.fineMix)
+        assertClose(0.32f, s.broadMix)
+        assertClose(1.05f, s.highFreqTextureGain)
         assertClose(0.015f, s.maskFeatherRatio)
     }
 
@@ -43,10 +43,10 @@ class RetouchPresetTest {
         assertClose(0.48f, s.warpRadiusRatio)
         assertClose(0.024f, s.bodySlimStrength)
         assertClose(0.006f, s.fineBlurRadiusRatio)
-        assertClose(0.024f, s.broadBlurRadiusRatio)
-        assertClose(0.72f, s.fineMix)
-        assertClose(0.65f, s.broadMix)
-        assertClose(1.14f, s.highFreqTextureGain)
+        assertClose(0.070f, s.broadBlurRadiusRatio)
+        assertClose(0.62f, s.fineMix)
+        assertClose(0.47f, s.broadMix)
+        assertClose(1.10f, s.highFreqTextureGain)
         assertClose(0.020f, s.maskFeatherRatio)
     }
 
@@ -61,10 +61,10 @@ class RetouchPresetTest {
         assertClose(0.36f, s.warpRadiusRatio)
         assertClose(0.030f, s.bodySlimStrength)
         assertClose(0.005f, s.fineBlurRadiusRatio)
-        assertClose(0.020f, s.broadBlurRadiusRatio)
-        assertClose(0.60f, s.fineMix)
-        assertClose(0.50f, s.broadMix)
-        assertClose(1.06f, s.highFreqTextureGain)
+        assertClose(0.060f, s.broadBlurRadiusRatio)
+        assertClose(0.50f, s.fineMix)
+        assertClose(0.38f, s.broadMix)
+        assertClose(1.05f, s.highFreqTextureGain)
         assertClose(0.018f, s.maskFeatherRatio)
     }
 
@@ -88,6 +88,14 @@ class RetouchPresetTest {
         assertTrue(beauty.fineMix > studio.fineMix)
         assertTrue(beauty.broadMix > studio.broadMix)
         assertTrue(beauty.highFreqTextureGain > studio.highFreqTextureGain)
+        // v1.1.5: 어떤 프리셋도 피부를 블러로 덮지 않습니다 (잡티 세기 0.8 이하, 피부결 100% 이상).
+        for (preset in RetouchPreset.ordered) {
+            assertTrue("${preset.title}: 잡티 세기가 과하면 흐려집니다", preset.settings.fineMix <= 0.8f)
+            assertTrue(
+                "${preset.title}: 피부결은 100% 이상 살아 있어야 합니다",
+                preset.settings.highFreqTextureGain >= 1.0f
+            )
+        }
     }
 
     @Test
@@ -121,7 +129,7 @@ class RetouchPresetTest {
         assertEquals(original.highFreqTextureGain, rebuilt.highFreqTextureGain, 0.002f)
         assertEquals(original.fineMix, rebuilt.fineMix, 0.002f)
         // 잡티 슬라이더는 하나라 1차 블러 기준으로 되돌리므로 2차는 조금 어긋납니다.
-        assertEquals(original.broadMix, rebuilt.broadMix, 0.03f)
+        assertEquals(original.broadMix, rebuilt.broadMix, 0.01f)
     }
 
     @Test

@@ -20,6 +20,9 @@ import java.nio.ByteOrder
  * - Pose Landmarker Heavy : 33개 관절 + 인물 분할 마스크(outputSegmentationMasks)
  *
  * 둘 다 GPU 를 먼저 시도하고, 기기에서 GPU 가 안 되면 CPU 로 다시 엽니다(GPU→CPU 폴백).
+ * **얼굴은 [FaceDetectPlan] 의 다단계 폴백**을 씁니다: GPU→CPU, 신뢰도 0.25, 640px 축소본.
+ * 서비스 스레드와 화면(미리보기)이 같은 분석기를 동시에 쓰지 않도록 모든 호출은
+ * `@Synchronized` 입니다.
  * 모델 파일은 APK 안(assets/models)에 들어 있어 인터넷 없이 동작합니다.
  */
 class MediaPipeAnalyzer(
@@ -36,13 +39,18 @@ class MediaPipeAnalyzer(
     )
 
     private var faceLandmarker: FaceLandmarker? = null
-    private var faceDelegate: Delegate = Delegate.CPU
+    private var faceDevice: FaceDevice = FaceDevice.CPU
+    private var faceConfidence: Float = 0f
     private var poseLandmarker: PoseLandmarker? = null
-    private var poseDelegate: Delegate = Delegate.CPU
+    private var poseDevice: FaceDevice = FaceDevice.CPU
     /** GPU 로 열었다가 추론에 실패하면 CPU 로 내려가기 위해 기억해 둡니다. */
     private var faceGpuFailed = false
     private var poseGpuFailed = false
+    /** 한 번이라도 성공한 조건 — 다음 사진에서 먼저 시도합니다. */
+    private var workingConfidence: Float? = null
+    private var workingMaxSide: Int = 0
 
+    @Synchronized
     fun analyze(bitmap: Bitmap, progress: (String) -> Unit = {}): Analysis {
         val image = BitmapImageBuilder(bitmap).build()
         try {
@@ -69,60 +77,115 @@ class MediaPipeAnalyzer(
 
     // ------------------------------------------------------------------ 얼굴
 
+    /**
+     * 얼굴을 찾을 때까지 [FaceDetectPlan] 단계를 차례로 시도합니다.
+     * 모두 예외 없이 0개였으면 빈 목록, 계속 예외였으면 마지막 예외를 던집니다.
+     */
     private fun detectFaces(image: MPImage, bitmap: Bitmap): List<FaceMesh> {
-        val landmarker = ensureFaceLandmarker()
-        val result = try {
-            landmarker.detect(image)
-        } catch (first: Throwable) {
-            // GPU 델리게이트가 이 기기에서 안 되면 CPU 로 다시 시도합니다.
-            if (faceDelegate == Delegate.GPU) {
-                faceGpuFailed = true
-                runCatching { landmarker.close() }
-                faceLandmarker = null
-                ensureFaceLandmarker().detect(image)
-            } else {
-                throw first
+        val firstDevice = if (faceGpuFailed) FaceDevice.CPU else FaceDevice.GPU
+        val baseConfidence = workingConfidence ?: quality.minConfidence
+        val steps = FaceDetectPlan.steps(firstDevice, baseConfidence, workingMaxSide)
+        var lastError: Throwable? = null
+
+        for ((index, step) in steps.withIndex()) {
+            val outcome = runCatching { detectFacesOnce(image, bitmap, step, primary = index == 0) }
+            val faces = outcome.getOrNull()
+            if (!faces.isNullOrEmpty()) {
+                if (step.minConfidence < baseConfidence) workingConfidence = step.minConfidence
+                if (step.maxSide > 0) workingMaxSide = step.maxSide
+                return faces
+            }
+            outcome.exceptionOrNull()?.let { error ->
+                lastError = error
+                if (step.device == FaceDevice.GPU) {
+                    // GPU 델리게이트가 이 기기에서 안 되면 CPU 로 다시 시도합니다.
+                    faceGpuFailed = true
+                    runCatching { faceLandmarker?.close() }
+                    faceLandmarker = null
+                }
             }
         }
-        return result.faceLandmarks().map { landmarks ->
-            FaceMesh(
-                landmarks.map { Pt(it.x() * bitmap.width, it.y() * bitmap.height) }
-            )
-        }.filter { it.isUsable() }
+        lastError?.let { throw it }
+        return emptyList()
     }
 
-    private fun ensureFaceLandmarker(): FaceLandmarker {
-        faceLandmarker?.let { return it }
-        val created: FaceLandmarker
-        val delegate: Delegate
-        if (faceGpuFailed) {
-            delegate = Delegate.CPU
-            created = FaceLandmarker.createFromOptions(context, faceOptions(delegate))
+    private fun detectFacesOnce(
+        image: MPImage,
+        bitmap: Bitmap,
+        step: FaceDetectStep,
+        primary: Boolean
+    ): List<FaceMesh> {
+        val shrink = FaceDetectPlan.scaledSize(bitmap.width, bitmap.height, step.maxSide)
+        val scaled = if (shrink != null) {
+            Bitmap.createScaledBitmap(bitmap, shrink.first, shrink.second, true)
         } else {
-            val gpu = runCatching {
-                FaceLandmarker.createFromOptions(context, faceOptions(Delegate.GPU))
+            null
+        }
+        var scaledImage: MPImage? = null
+        try {
+            val target = if (scaled != null) {
+                BitmapImageBuilder(scaled).build().also { scaledImage = it }
+            } else {
+                image
             }
+            val landmarker = if (primary) {
+                ensureFaceLandmarker(step.device, step.minConfidence)
+            } else {
+                createFaceLandmarker(step.device, step.minConfidence)
+            }
+            try {
+                val result = landmarker.detect(target)
+                return result.faceLandmarks().map { landmarks ->
+                    FaceDetectPlan.faceFromNormalized(
+                        landmarks.map { Pt(it.x(), it.y()) },
+                        bitmap.width,
+                        bitmap.height
+                    )
+                }.filter { it.isUsable() }
+            } finally {
+                if (!primary) runCatching { landmarker.close() }
+            }
+        } finally {
+            runCatching { scaledImage?.close() }
+            scaled?.recycle()
+        }
+    }
+
+    /** 오래 쓰는 얼굴 분석기. 같은 장치·신뢰도면 그대로 재사용합니다. */
+    private fun ensureFaceLandmarker(device: FaceDevice, confidence: Float): FaceLandmarker {
+        faceLandmarker?.let { if (faceDevice == device && faceConfidence == confidence) return it }
+        runCatching { faceLandmarker?.close() }
+        faceLandmarker = null
+
+        var useDevice = device
+        var created: FaceLandmarker? = null
+        if (useDevice == FaceDevice.GPU) {
+            val gpu = runCatching { createFaceLandmarker(FaceDevice.GPU, confidence) }
             if (gpu.isSuccess) {
                 created = gpu.getOrThrow()
-                delegate = Delegate.GPU
             } else {
-                delegate = Delegate.CPU
-                created = FaceLandmarker.createFromOptions(context, faceOptions(delegate))
+                faceGpuFailed = true
+                useDevice = FaceDevice.CPU
             }
         }
-        faceDelegate = delegate
-        faceLandmarker = created
-        return created
+        val landmarker = created ?: createFaceLandmarker(useDevice, confidence)
+        faceLandmarker = landmarker
+        faceDevice = useDevice
+        faceConfidence = confidence
+        return landmarker
     }
 
-    private fun faceOptions(delegate: Delegate): FaceLandmarker.FaceLandmarkerOptions =
+    private fun createFaceLandmarker(device: FaceDevice, confidence: Float): FaceLandmarker =
+        FaceLandmarker.createFromOptions(context, faceOptions(device, confidence))
+
+    private fun faceOptions(device: FaceDevice, confidence: Float): FaceLandmarker.FaceLandmarkerOptions =
         FaceLandmarker.FaceLandmarkerOptions.builder()
-            .setBaseOptions(baseOptions(FACE_MODEL, delegate))
+            .setBaseOptions(baseOptions(FACE_MODEL, device))
             .setRunningMode(RunningMode.IMAGE)
             .setNumFaces(quality.numFaces)
-            .setMinFaceDetectionConfidence(quality.minConfidence)
-            .setMinFacePresenceConfidence(quality.minConfidence)
-            .setMinTrackingConfidence(quality.minConfidence)
+            .setMinFaceDetectionConfidence(confidence)
+            .setMinFacePresenceConfidence(confidence)
+            .setMinTrackingConfidence(confidence)
             .setOutputFaceBlendshapes(false)
             .build()
 
@@ -140,7 +203,7 @@ class MediaPipeAnalyzer(
         val result = try {
             landmarker.detect(image)
         } catch (first: Throwable) {
-            if (poseDelegate == Delegate.GPU) {
+            if (poseDevice == FaceDevice.GPU) {
                 poseGpuFailed = true
                 runCatching { landmarker.close() }
                 poseLandmarker = null
@@ -186,30 +249,31 @@ class MediaPipeAnalyzer(
     private fun ensurePoseLandmarker(): PoseLandmarker {
         poseLandmarker?.let { return it }
         val created: PoseLandmarker
-        val delegate: Delegate
+        val device: FaceDevice
         if (poseGpuFailed) {
-            delegate = Delegate.CPU
-            created = PoseLandmarker.createFromOptions(context, poseOptions(delegate))
+            device = FaceDevice.CPU
+            created = PoseLandmarker.createFromOptions(context, poseOptions(device))
         } else {
             val gpu = runCatching {
-                PoseLandmarker.createFromOptions(context, poseOptions(Delegate.GPU))
+                PoseLandmarker.createFromOptions(context, poseOptions(FaceDevice.GPU))
             }
             if (gpu.isSuccess) {
                 created = gpu.getOrThrow()
-                delegate = Delegate.GPU
+                device = FaceDevice.GPU
             } else {
-                delegate = Delegate.CPU
-                created = PoseLandmarker.createFromOptions(context, poseOptions(delegate))
+                poseGpuFailed = true
+                device = FaceDevice.CPU
+                created = PoseLandmarker.createFromOptions(context, poseOptions(device))
             }
         }
-        poseDelegate = delegate
+        poseDevice = device
         poseLandmarker = created
         return created
     }
 
-    private fun poseOptions(delegate: Delegate): PoseLandmarker.PoseLandmarkerOptions =
+    private fun poseOptions(device: FaceDevice): PoseLandmarker.PoseLandmarkerOptions =
         PoseLandmarker.PoseLandmarkerOptions.builder()
-            .setBaseOptions(baseOptions(POSE_MODEL, delegate))
+            .setBaseOptions(baseOptions(POSE_MODEL, device))
             .setRunningMode(RunningMode.IMAGE)
             .setNumPoses(1)
             .setMinPoseDetectionConfidence(quality.minConfidence)
@@ -218,15 +282,17 @@ class MediaPipeAnalyzer(
             .setOutputSegmentationMasks(quality.poseSegmentation)
             .build()
 
-    private fun baseOptions(assetPath: String, delegate: Delegate): BaseOptions =
+    private fun baseOptions(assetPath: String, device: FaceDevice): BaseOptions =
         BaseOptions.builder()
             .setModelAssetPath(assetPath)
-            .setDelegate(delegate)
+            .setDelegate(if (device == FaceDevice.GPU) Delegate.GPU else Delegate.CPU)
             .build()
 
+    @Synchronized
     override fun close() {
         runCatching { faceLandmarker?.close() }
         faceLandmarker = null
+        faceConfidence = 0f
         runCatching { poseLandmarker?.close() }
         poseLandmarker = null
     }

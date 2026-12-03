@@ -113,4 +113,43 @@ class EditSessionTest {
         assertFalse(session.dirty)
         assertFalse(session.canUndo)
     }
+
+    @Test
+    fun `실시간 미리보기는 되돌리기 기록을 쌓지 않는다`() {
+        val session = EditSession<String>()
+        session.load("원본")
+        session.preview("미리보기1")
+        session.preview("미리보기2")
+        session.preview("미리보기3")
+
+        assertEquals("미리보기3", session.current)
+        assertTrue(session.previewing)
+        assertTrue("저장하지 않은 편집으로 봅니다", session.dirty)
+        assertFalse("슬라이더를 움직였다고 되돌리기 기록이 쌓이면 안 됩니다", session.canUndo)
+    }
+
+    @Test
+    fun `미리보기 뒤에 진짜 결과를 올리면 되돌리기는 원본으로 돌아간다`() {
+        val session = EditSession<String>()
+        session.load("원본")
+        session.preview("미리보기")
+        session.applyEdit("고해상도 결과")
+
+        assertEquals("고해상도 결과", session.current)
+        assertFalse(session.previewing)
+        assertEquals(1, session.historySize)
+        assertEquals("원본", session.undo())
+    }
+
+    @Test
+    fun `미리보기 도중 되돌리면 마지막으로 저장된 사진으로 돌아간다`() {
+        val session = EditSession<String>()
+        session.load("원본")
+        session.preview("미리보기")
+
+        assertEquals("원본", session.undo())
+        assertEquals("원본", session.current)
+        assertFalse(session.dirty)
+        assertFalse(session.previewing)
+    }
 }

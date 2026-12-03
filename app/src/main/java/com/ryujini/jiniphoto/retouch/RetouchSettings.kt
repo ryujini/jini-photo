@@ -12,10 +12,13 @@ package com.ryujini.jiniphoto.retouch
  *  - [warpRadiusRatio]      : 워핑이 영향을 주는 반경(얼굴 폭에 대한 비율)
  *  - [bodySlimStrength]     : 몸매 실루엣을 몸 반폭의 몇 %만큼 안으로 당길지
  *  - [fineBlurRadiusRatio]  : 1차 미세 블러 반지름(사진 짧은 변에 대한 비율)
- *  - [broadBlurRadiusRatio] : 2차 광역 블러 반지름(사진 짧은 변에 대한 비율)
- *  - [fineMix]              : 1차(미세) 블러를 얼마나 섞을지 0~1
- *  - [broadMix]             : 2차(광역) 블러를 얼마나 섞을지 0~1
- *  - [highFreqTextureGain]  : 보존할 고주파(모공·피부결) 배율. 1.0 = 그대로
+ *  - [broadBlurRadiusRatio] : 2차 광역 블러 반지름(사진 짧은 변에 대한 비율) — '피부 색'의 기준
+ *  - [fineMix]              : 잡티(중간 주파수)를 덜어내는 세기 0~1
+ *  - [broadMix]             : 피부 색 얼룩·붉은기를 정리하는 세기 0~1
+ *  - [highFreqTextureGain]  : 보존할 고주파(모공·피부결) 배율. 1.0 = 원본 그대로
+ *
+ * v1.1.5 부터는 두 블러 모두 **경계(수염·턱선·눈가)를 넘지 않는 선에서만** 섞습니다.
+ * 그래서 [fineMix]·[broadMix] 는 '흐림'이 아니라 '얼룩만 정리하는 세기'입니다.
  *  - [maskFeatherRatio]     : 피부 마스크 테두리를 흐리는 폭(짧은 변 대비)
  *  - [skinTone]             : 피부 톤을 밝게 하는 정도(0~)
  *  - [idPhoto]              : 증명·여권 규격 크롭(정렬·배경 정리 포함)을 할지
@@ -54,7 +57,7 @@ data class RetouchSettings(
         warpRadiusRatio = warpRadiusRatio.coerceIn(0.15f, 0.9f),
         bodySlimStrength = bodySlimStrength.coerceIn(0f, MAX_SLIM),
         fineBlurRadiusRatio = fineBlurRadiusRatio.coerceIn(0f, 0.05f),
-        broadBlurRadiusRatio = broadBlurRadiusRatio.coerceIn(0f, 0.06f),
+        broadBlurRadiusRatio = broadBlurRadiusRatio.coerceIn(0f, 0.10f),
         fineMix = fineMix.coerceIn(0f, 1f),
         broadMix = broadMix.coerceIn(0f, 1f),
         highFreqTextureGain = highFreqTextureGain.coerceIn(0.5f, 2f),

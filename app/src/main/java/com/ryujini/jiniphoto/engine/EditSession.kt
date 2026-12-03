@@ -28,6 +28,13 @@ class EditSession<T>(private val maxHistory: Int = 4) {
     var dirty: Boolean = false
         private set
 
+    /** 지금 화면의 사진이 '실시간 미리보기'인지(아직 고해상도 결과가 아님). */
+    var previewing: Boolean = false
+        private set
+
+    /** 미리보기를 시작하기 전 화면 사진(되돌리기 기록에 넣을 사진). */
+    private var beforePreview: T? = null
+
     /** 편집이 적용된 사진인지(원본 비교·되돌리기 안내에 씁니다). */
     var edited: Boolean = false
         private set
@@ -45,22 +52,53 @@ class EditSession<T>(private val maxHistory: Int = 4) {
         history.clear()
         edited = false
         dirty = false
+        previewing = false
+        beforePreview = null
+    }
+
+    /**
+     * 상세 조절 슬라이더의 실시간 미리보기.
+     *
+     * 화면에는 바로 올리지만 **되돌리기 목록에는 쌓지 않습니다.** 슬라이더를 움직일 때마다
+     * 기록이 쌓이면 되돌리기가 쓸모없어지기 때문입니다. 이어서 진짜 결과를 [applyEdit] 로
+     * 올리면 그때도 미리보기는 기록에 넣지 않고 원래 편집 전 사진만 남깁니다.
+     */
+    fun preview(image: T) {
+        if (current === image) return
+        if (!previewing) beforePreview = current
+        current = image
+        edited = current !== base
+        dirty = current !== saved
+        previewing = true
     }
 
     /** 편집 결과를 적용합니다. 이전 화면은 되돌리기 목록에 쌓입니다. */
     fun applyEdit(image: T) {
-        val previous = current
+        // 미리보기 도중이면 '미리보기 전 화면'을 기록에 넣어, 되돌리기가 원래 사진으로 가게 합니다.
+        val previous = if (previewing) beforePreview ?: saved ?: base else current
         if (previous != null) {
             history.addLast(previous)
             while (history.size > maxHistory) history.removeFirst()
         }
         current = image
+        previewing = false
+        beforePreview = null
         edited = true
         dirty = current !== saved
     }
 
     /** 되돌리기. 되돌릴 것이 없으면 null. */
     fun undo(): T? {
+        if (previewing) {
+            // 미리보기 중에는 기록에 쌓지 않았으므로 마지막으로 확정된 사진으로 돌아갑니다.
+            previewing = false
+            val previous = beforePreview ?: history.removeLastOrNull() ?: saved ?: base ?: return null
+            beforePreview = null
+            current = previous
+            edited = current !== base
+            dirty = current !== saved
+            return previous
+        }
         val previous = history.removeLastOrNull() ?: return null
         current = previous
         dirty = current !== saved
@@ -72,6 +110,8 @@ class EditSession<T>(private val maxHistory: Int = 4) {
     fun markSaved() {
         current?.let { saved = it }
         dirty = false
+        previewing = false
+        beforePreview = null
         edited = current !== base
     }
 
@@ -85,6 +125,8 @@ class EditSession<T>(private val maxHistory: Int = 4) {
         history.clear()
         edited = current !== base
         dirty = false
+        previewing = false
+        beforePreview = null
         return true
     }
 
@@ -95,5 +137,7 @@ class EditSession<T>(private val maxHistory: Int = 4) {
         history.clear()
         edited = false
         dirty = false
+        previewing = false
+        beforePreview = null
     }
 }

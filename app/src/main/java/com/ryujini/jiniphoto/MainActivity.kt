@@ -34,9 +34,11 @@ import com.ryujini.jiniphoto.mask.MaskOverlayView
 import com.ryujini.jiniphoto.ocr.TextOcr
 import com.ryujini.jiniphoto.retouch.DetailSlider
 import com.ryujini.jiniphoto.retouch.IdPhotoSpec
+import com.ryujini.jiniphoto.retouch.PreviewTiming
 import com.ryujini.jiniphoto.retouch.RetouchJobUi
 import com.ryujini.jiniphoto.retouch.RetouchNotifications
 import com.ryujini.jiniphoto.retouch.RetouchPreset
+import com.ryujini.jiniphoto.retouch.RetouchPreviewer
 import com.ryujini.jiniphoto.retouch.RetouchQuality
 import com.ryujini.jiniphoto.retouch.RetouchService
 import com.ryujini.jiniphoto.retouch.RetouchSettings
@@ -119,6 +121,22 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     /** 이미 화면에 올린 보정 결과 파일(같은 결과를 두 번 올리지 않음). */
     private var appliedRetouchPath: String? = null
+
+    /** 상세 조절 슬라이더의 실시간 미리보기 계산기(사진마다 하나). */
+    private var previewer: RetouchPreviewer? = null
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private var previewDebounceRunnable: Runnable? = null
+    private var previewSettleRunnable: Runnable? = null
+
+    /** 마지막에 화면에 올린 미리보기가 고해상도였는지. */
+    internal var fullPreviewApplied: Boolean = false
+        private set
+
+    /** 그 고해상도 미리보기가 어떤 수치로 만들어졌는지. */
+    private var fullPreviewSettings: RetouchSettings? = null
+
+    /** 미리보기 저장을 기다리는 중인지(고해상도 결과가 나오면 바로 저장). */
+    private var saveAfterPreview = false
 
     private val presetButtons: List<Pair<Int, RetouchPreset>> by lazy {
         listOf(
@@ -221,7 +239,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         binding.btnDetailClose.setOnClickListener { closeDetail() }
         binding.btnApplyDetail.setOnClickListener {
             closeDetail()
-            runRetouch()
+            ensureFullQuality()
         }
         binding.btnSpecIdCard.setOnClickListener { selectIdSpec(IdPhotoSpec.ID_CARD) }
         binding.btnSpecPassport.setOnClickListener { selectIdSpec(IdPhotoSpec.PASSPORT) }
@@ -231,7 +249,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         binding.btnOcrRegionApply.setOnClickListener { runOcrRegion() }
     }
 
-    /** 상세 조절 슬라이더 7개. 손가락이 움직이는 동안 바로 수치가 바뀝니다. */
+    /** 상세 조절 슬라이더 7개. 손가락이 움직이는 동안 바로 수치가 바뀌고, 사진에도 곷 반영됩니다. */
     private fun setupDetailSliders() {
         val sliders = listOf(
             binding.seekJaw, binding.seekCheek, binding.seekChin, binding.seekBody,
@@ -242,11 +260,17 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     // 슬라이더를 채워 넣는 중에는 값을 되돌려 쓰지 않습니다.
-                    if (!fillingDetail && detailOpen) applyDetailSliders()
+                    if (!fillingDetail && detailOpen) {
+                        applyDetailSliders()
+                        // '적용'을 누르지 않아도 사진에 바로 반영합니다.
+                        schedulePreview()
+                    }
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    if (!fillingDetail && detailOpen) schedulePreview()
+                }
             })
         }
     }
@@ -381,9 +405,89 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     }
 
     internal fun closeDetail() {
+        cancelPendingPreview()
         detailOpen = false
         updateRetouchPanel()
         updateUiForMode()
+        // 끄는 동안 만든 빠른 미리보기가 남아 있으면, 닫을 때 고해상도로 한 번 더 그립니다.
+        if (session.previewing && !fullPreviewApplied && previewer != null && !busy) {
+            requestPreview(full = true)
+        }
+    }
+
+    /**
+     * 슬라이더 값이 바뀌면 부릅니다.
+     *
+     * - [PreviewTiming.DEBOUNCE_MS] 뒤에 작은 사본으로 바로 사진에 반영하고,
+     * - [PreviewTiming.SETTLE_MS] 동안 손이 멈추면 고해상도(2048px)로 다시 계산해 바꿉니다.
+     */
+    private fun schedulePreview() {
+        if (busy || Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
+        if (session.base == null) return
+        previewDebounceRunnable?.let { previewHandler.removeCallbacks(it) }
+        previewSettleRunnable?.let { previewHandler.removeCallbacks(it) }
+        val fast = Runnable { requestPreview(full = false) }
+        val settle = Runnable { requestPreview(full = true) }
+        previewDebounceRunnable = fast
+        previewSettleRunnable = settle
+        previewHandler.postDelayed(fast, PreviewTiming.DEBOUNCE_MS)
+        previewHandler.postDelayed(settle, PreviewTiming.SETTLE_MS)
+    }
+
+    private fun requestPreview(full: Boolean) {
+        if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
+        val base = session.base ?: return
+        val settings = retouchSettings
+        val engine = previewer ?: RetouchPreviewer(
+            context = this,
+            onResult = { bitmap, applied, isFull -> onPreviewResult(bitmap, applied, isFull) }
+        ).also { previewer = it }
+        engine.setSource(base)
+        engine.request(settings, full)
+        if (full) setStatus(getString(R.string.preview_rendering))
+    }
+
+    /** 미리보기가 완성되면 사진에 올립니다(되돌리기 기록에는 쌓지 않음). */
+    private fun onPreviewResult(bitmap: Bitmap, settings: RetouchSettings, full: Boolean): Boolean {
+        if (settings != retouchSettings) return false
+        if (busy) return false
+        session.preview(bitmap)
+        fullPreviewApplied = full
+        fullPreviewSettings = if (full) settings else null
+        refreshPhoto(keepZoom = true)
+        updateSaveUi()
+        if (full) {
+            setStatus(getString(R.string.preview_done))
+            if (saveAfterPreview) {
+                saveAfterPreview = false
+                saveToGallery()
+            }
+        }
+        return true
+    }
+
+    private fun cancelPendingPreview() {
+        previewDebounceRunnable?.let { previewHandler.removeCallbacks(it) }
+        previewSettleRunnable?.let { previewHandler.removeCallbacks(it) }
+        previewDebounceRunnable = null
+        previewSettleRunnable = null
+    }
+
+    private fun resetPreview() {
+        cancelPendingPreview()
+        runCatching { previewer?.close() }
+        previewer = null
+        fullPreviewApplied = false
+        fullPreviewSettings = null
+        saveAfterPreview = false
+    }
+
+    /** 상세 조절을 멈췄을 때 화면에 보이는 사진이 정말 고해상도 결과인지 확인합니다. */
+    private fun ensureFullQuality() {
+        if (fullPreviewApplied && fullPreviewSettings == retouchSettings) return
+        if (previewer?.isWorking() == true) return
+        if (session.previewing) setStatus(getString(R.string.preview_wait))
+        runRetouch()
     }
 
     private fun fillDetailSliders(settings: RetouchSettings) {
@@ -489,6 +593,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         mode = EditMode.NONE
         regionSelecting = false
         appliedRetouchPath = null
+        resetPreview()
         binding.maskView.reset()
         binding.photoView.resetZoom()
         refreshPhoto()
@@ -496,8 +601,19 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
         setStatus(getString(R.string.zoom_hint))
     }
 
-    private fun refreshPhoto() {
-        binding.photoView.setImageBitmap(session.current)
+    /**
+     * 화면에 지금 사진을 올립니다.
+     *
+     * [keepZoom] 이 true 면 확대·이동해 둔 상태를 그대로 둡니다. (원본 비교·미리보기 갱신)
+     * 사진을 새로 불러올 때만 배율을 처음으로 돌립니다.
+     */
+    private fun refreshPhoto(keepZoom: Boolean = false) {
+        val image = session.current
+        if (keepZoom) {
+            binding.photoView.setImageBitmapKeepingZoom(image)
+        } else {
+            binding.photoView.setImageBitmap(image)
+        }
     }
 
     // ---------------------------------------------------------------- 모드 선택
@@ -591,11 +707,17 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
     }
 
     /** 편집 결과를 화면과 세션에 반영합니다. (테스트에서도 부릅니다) */
-    internal fun applyEditedImage(bitmap: Bitmap, message: String = getString(R.string.done_edit)) {
+    internal fun applyEditedImage(
+        bitmap: Bitmap,
+        message: String = getString(R.string.done_edit),
+        keepZoom: Boolean = false
+    ) {
         session.applyEdit(bitmap)
+        fullPreviewApplied = false
+        fullPreviewSettings = null
         regionSelecting = false
         binding.maskView.reset()
-        refreshPhoto()
+        refreshPhoto(keepZoom = keepZoom)
         updateUiForMode()
         setStatus(message)
         toast(message)
@@ -632,7 +754,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
                 }
                 applyEditedImage(
                     bitmap,
-                    summary.ifBlank { getString(R.string.done_edit) }
+                    summary.ifBlank { getString(R.string.done_edit) },
+                    keepZoom = true
                 )
             }
         }
@@ -697,7 +820,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             MotionEvent.ACTION_DOWN -> {
                 if (session.current != null) {
                     view.isPressed = true
-                    binding.photoView.setImageBitmap(original)
+                    // 확대해 둔 배율·위치를 그대로 둔 체 원본으로 바꿉니다.
+                    binding.photoView.setImageBitmapKeepingZoom(original)
                     setStatus(getString(R.string.original_label))
                 }
                 true
@@ -705,7 +829,7 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 view.isPressed = false
-                refreshPhoto()
+                refreshPhoto(keepZoom = true)
                 updateUiForMode()
                 true
             }
@@ -722,6 +846,13 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
             return
         }
         if (busy) return
+        // 화면에 빠른 미리보기가 걸려 있으면, 고해상도로 한 번 더 만든 뒤 저장합니다.
+        if (session.previewing && !fullPreviewApplied && previewer != null) {
+            saveAfterPreview = true
+            requestPreview(full = true)
+            toast(getString(R.string.preview_before_save))
+            return
+        }
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
             ContextCompat.checkSelfPermission(
                 this, Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -1143,6 +1274,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
+        resetPreview()
+        previewHandler.removeCallbacksAndMessages(null)
         executor.shutdownNow()
         ocrEngine?.close()
         ocrEngine = null

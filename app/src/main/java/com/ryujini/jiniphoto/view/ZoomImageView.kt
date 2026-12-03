@@ -1,6 +1,7 @@
 package com.ryujini.jiniphoto.view
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
@@ -89,8 +90,33 @@ class ZoomImageView @JvmOverloads constructor(
     /** 확대 배율(1 = 꼭 맞춤). */
     val zoomScale: Float get() = state.scale
 
+    /** 지금 확대·이동 상태. (원본 비교·실시간 미리보기에서 그대로 되돌려 놓기 위해) */
+    val zoomState: ZoomState get() = state
+
     fun resetZoom() {
         state = ZoomMath.fit(width, height, imageWidth(), imageHeight())
+        applyMatrix()
+    }
+
+    /** 확대·이동 상태를 그대로 되돌려 놓습니다. 사진만 바뀌고 배율·위치는 유지됩니다. */
+    fun restoreZoom(target: ZoomState) {
+        state = ZoomMath.clamp(target, width, height, imageWidth(), imageHeight())
+        applyMatrix()
+    }
+
+    /**
+     * **확대·이동한 상태 그대로** 사진만 바꿉니다.
+     *
+     * `setImageBitmap` 은 drawable 이 바뀔 때마다 [resetZoom] 을 부르므로, 확대해 두고
+     * '원본 비교'를 누르면 처음 크기로 돌아가 버렸습니다. 이 함수는 배율·위치를 저장해
+     * 두었다가 새 사진에 그대로 다시 겁니다. (미리보기 갱신에도 씁니다)
+     */
+    fun setImageBitmapKeepingZoom(bitmap: Bitmap?) {
+        val keep = state
+        super.setImageBitmap(bitmap)
+        if (bitmap != null) {
+            state = ZoomMath.clamp(keep, width, height, bitmap.width, bitmap.height)
+        }
         applyMatrix()
     }
 

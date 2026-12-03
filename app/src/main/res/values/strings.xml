@@ -93,7 +93,7 @@
     <string name="error_on_device">폰 안에서 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.</string>
     <string name="error_no_region">사진 위를 끌어 영역을 먼저 지정해 주세요</string>
     <string name="notice_retouch">✨ 프리셋을 고르거나 ‘상세 조절’로 직접 맞춰 보세요</string>
-    <string name="notice_detail">🎚 슬라이더를 맞춘 뒤 ‘이 설정으로 보정하기’를 누르세요</string>
+    <string name="notice_detail">🎚 슬라이더를 움직이면 사진에 바로 반영돼요 · 손을 떼면 고화질로 다시 그려요</string>
     <string name="notice_ocr_region">▭ 글자를 읽을 영역을 사진 위에서 끌어 지정하세요</string>
     <string name="notice_unsaved">💾 저장하지 않은 편집이 있어요 · 저장 버튼을 눌러 주세요</string>
     <string name="undo_empty">되돌릴 편집이 없어요</string>
@@ -103,6 +103,10 @@
     <string name="photo_open_failed">사진을 열지 못했습니다. 다른 사진으로 시도해 주세요.</string>
     <string name="storage_permission">저장하려면 사진 접근 권한이 필요해요</string>
     <string name="original_label">원본</string>
+    <string name="preview_rendering">고화질로 다시 그리는 중…</string>
+    <string name="preview_done">미리보기 완료 · 고화질로 반영했어요</string>
+    <string name="preview_wait">고화질 결과를 기다리는 중이에요…</string>
+    <string name="preview_before_save">고화질로 마무리한 뒤 저장할게요</string>
     <string name="restored_original">저장하지 않은 편집을 버리고 원본으로 되돌렸어요</string>
     <string name="retouch_from_original">원본 사진에서 새로 보정했어요</string>
     <string name="zoom_hint">두 손가락으로 확대·이동 · 두 번 톡 누르면 2배</string>

@@ -3,8 +3,13 @@ package com.ryujini.jiniphoto.retouch
 /**
  * 사용자가 한 번에 고를 수 있는 스튜디오 프리셋.
  *
- * 수치는 류지니가 정한 값 그대로입니다. (증명·여권 / 스튜디오 화보 / 전신 스냅은
- * 요구사항에 적힌 숫자를 그대로 쓰고, 뷰티 셀카·피부만 깔끔은 같은 규칙 안에서 정했습니다)
+ * v1.1.5 에서 피부 수치를 다시 잡았습니다. (v1.1.4 는 [fineMix] 0.55~0.86 으로
+ * 얼굴을 블러로 덮어 흐려졌습니다.) 이제 수치는 모두 **경계를 넘지 않는 선에서**
+ * 얼룩·잡티만 정리하는 세기이고, 피부결은 100% 이상 그대로 살립니다.
+ *
+ *  - fineMix  : 잡티를 덜어내는 세기
+ *  - broadMix : 색 얼룩·붉은기를 정리하는 세기
+ *  - highFreqTextureGain : 모공·피부결 배율 (1.0 = 원본 그대로, 1.14 = 14% 더 쨍하게)
  */
 enum class RetouchPreset(val title: String, val settings: RetouchSettings) {
 
@@ -22,10 +27,10 @@ enum class RetouchPreset(val title: String, val settings: RetouchSettings) {
             warpRadiusRatio = 0.42f,
             bodySlimStrength = 0.012f,
             fineBlurRadiusRatio = 0.005f,
-            broadBlurRadiusRatio = 0.018f,
-            fineMix = 0.55f,
-            broadMix = 0.45f,
-            highFreqTextureGain = 1.08f,
+            broadBlurRadiusRatio = 0.055f,
+            fineMix = 0.42f,
+            broadMix = 0.32f,
+            highFreqTextureGain = 1.05f,
             maskFeatherRatio = 0.015f,
             idPhoto = true,
             idPhotoAspect = IdPhotoSpec.ID_CARD.aspect,
@@ -35,7 +40,7 @@ enum class RetouchPreset(val title: String, val settings: RetouchSettings) {
         )
     ),
 
-    /** 스튜디오 화보: 표준. */
+    /** 스튜디오 화보: 표준. 잡티 62% · 색 얼룩 47% 정리, 피부결 110%. */
     STUDIO_PORTRAIT(
         "스튜디오 화보",
         RetouchSettings(
@@ -46,10 +51,10 @@ enum class RetouchPreset(val title: String, val settings: RetouchSettings) {
             warpRadiusRatio = 0.48f,
             bodySlimStrength = 0.024f,
             fineBlurRadiusRatio = 0.006f,
-            broadBlurRadiusRatio = 0.024f,
-            fineMix = 0.72f,
-            broadMix = 0.65f,
-            highFreqTextureGain = 1.14f,
+            broadBlurRadiusRatio = 0.070f,
+            fineMix = 0.62f,
+            broadMix = 0.47f,
+            highFreqTextureGain = 1.10f,
             maskFeatherRatio = 0.020f
         )
     ),
@@ -65,15 +70,15 @@ enum class RetouchPreset(val title: String, val settings: RetouchSettings) {
             warpRadiusRatio = 0.36f,
             bodySlimStrength = 0.030f,
             fineBlurRadiusRatio = 0.005f,
-            broadBlurRadiusRatio = 0.020f,
-            fineMix = 0.60f,
-            broadMix = 0.50f,
-            highFreqTextureGain = 1.06f,
+            broadBlurRadiusRatio = 0.060f,
+            fineMix = 0.50f,
+            broadMix = 0.38f,
+            highFreqTextureGain = 1.05f,
             maskFeatherRatio = 0.018f
         )
     ),
 
-    /** 뷰티 셀카: V라인·광대를 또렷하게, 잡티는 강하게, 피부결은 살리기. */
+    /** 뷰티 셀카: V라인·광대를 또렷하게, 잡티는 강하게, 피부결은 더 쨍하게. */
     BEAUTY_SELFIE(
         "뷰티 셀카",
         RetouchSettings(
@@ -84,15 +89,15 @@ enum class RetouchPreset(val title: String, val settings: RetouchSettings) {
             warpRadiusRatio = 0.44f,
             bodySlimStrength = 0.014f,
             fineBlurRadiusRatio = 0.007f,
-            broadBlurRadiusRatio = 0.028f,
-            fineMix = 0.86f,
-            broadMix = 0.78f,
-            highFreqTextureGain = 1.22f,
+            broadBlurRadiusRatio = 0.085f,
+            fineMix = 0.78f,
+            broadMix = 0.60f,
+            highFreqTextureGain = 1.14f,
             maskFeatherRatio = 0.022f
         )
     ),
 
-    /** 피부만 깔끔: 윤곽·몸매 워핑 0, 2단 주파수 분리 피부 정돈만. */
+    /** 피부만 깔끔: 윤곽·몸매 워핑 0, 경계 보존 피부 정돈만. */
     SKIN_ONLY(
         "피부만 깔끔",
         RetouchSettings(
@@ -103,10 +108,10 @@ enum class RetouchPreset(val title: String, val settings: RetouchSettings) {
             warpRadiusRatio = 0.44f,
             bodySlimStrength = 0f,
             fineBlurRadiusRatio = 0.006f,
-            broadBlurRadiusRatio = 0.024f,
-            fineMix = 0.70f,
-            broadMix = 0.60f,
-            highFreqTextureGain = 1.10f,
+            broadBlurRadiusRatio = 0.070f,
+            fineMix = 0.66f,
+            broadMix = 0.50f,
+            highFreqTextureGain = 1.08f,
             maskFeatherRatio = 0.020f
         )
     );
