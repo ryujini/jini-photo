@@ -41,7 +41,7 @@
     <string name="detail_tone">피부 톤</string>
     <string name="detail_texture">피부결</string>
     <string name="detail_value_percent">%1$.1f%%</string>
-    <string name="apply_detail">이 설정으로 보정하기</string>
+    <string name="apply_detail">이 설정으로 마무리 (고화질)</string>
     <string name="detail_sheet_title">상세 조절</string>
     <string name="detail_sheet_hint">슬라이더를 움직여도 위 사진 크기는 그대로예요</string>
     <string name="detail_close">닫기</string>
