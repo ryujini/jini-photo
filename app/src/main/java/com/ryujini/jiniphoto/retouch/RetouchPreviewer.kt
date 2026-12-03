@@ -46,6 +46,13 @@ class RetouchPreviewer(
     private var analyzer: MediaPipeAnalyzer? = null
     private var source: Bitmap? = null
 
+    /** 닫혔는지 — 닫은 뒤 도착한 옘 계산 결과는 버립니다. */
+    @Volatile
+    private var closed = false
+
+    /** 아직 쓸 수 있는 계산기인지(다른 사진을 불러와 닫았으면 false). */
+    fun isActive(): Boolean = !closed && source != null
+
     /** 미리보기할 원본 사진. 다른 사진이면 분석 결과를 버립니다. */
     @Synchronized
     fun setSource(bitmap: Bitmap) {
@@ -134,6 +141,7 @@ class RetouchPreviewer(
     }
 
     override fun close() {
+        closed = true
         source = null
         synchronized(frames) { frames.clear() }
         executor.shutdownNow()

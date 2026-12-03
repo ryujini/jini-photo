@@ -449,6 +449,8 @@ class MainActivity : AppCompatActivity(), MaskOverlayView.Listener {
 
     /** 미리보기가 완성되면 사진에 올립니다(되돌리기 기록에는 쌓지 않음). */
     private fun onPreviewResult(bitmap: Bitmap, settings: RetouchSettings, full: Boolean): Boolean {
+        // 다른 사진을 불러와 계산기를 닫았거나, 값이 또 바뀌었으면 올리지 않습니다.
+        if (previewer?.isActive() != true) return false
         if (settings != retouchSettings) return false
         if (busy) return false
         session.preview(bitmap)
